@@ -1,6 +1,6 @@
 """翻译引擎层。
 
-统一封装多个免费/可选翻译后端，并提供：
+统一封装多个免费/可选翻译后端（含用户自定义引擎），并提供：
 
 - 语言检测 :func:`detect_lang`
 - 分句与切块 :func:`split_sentences` / :func:`chunk_text`
@@ -30,48 +30,28 @@ import i18n
 CJK_PATTERN = re.compile(r"[\u4e00-\u9fff]")
 
 # ---------------------------------------------------------------------------
-# 语言注册表（新增语言：在 LANGUAGES / LANG_CODE 各加一行，再在 LANG_PAIRS 加方向）
+# 语言注册表（新增语言：在 LANGUAGES 加一行，再在 i18n._LANG_NAMES 补中英文显示名）
 # ---------------------------------------------------------------------------
-#: 语言注册表：应用层语言代码 -> 显示名
-#: （ms / fil 彩云不支持，由 :meth:`CaiyunEngine.supports` 跳过、自动走 MyMemory）
+#: 语言注册表：应用层语言代码 -> 英文名（OpenAI 提示词与顺序遍历使用）
+#: 共 14 种语言；任意两种不同语言之间均可互译（共 14×13 = 182 个方向），
+#: 能力受限的引擎由 :meth:`BaseEngine.supports` 跳过、自动回退到下一个引擎
+#: （彩云仅支持 zh-CN / en / ja / ko 之间的互译）。
 LANGUAGES: Dict[str, str] = {
-    "zh-CN": "中文",
+    "zh-CN": "Chinese (Simplified)",
+    "zh-TW": "Chinese (Traditional)",
     "en": "English",
-    "ja": "日本語",
-    "ko": "韩语",
-    "ms": "马来语",
-    "fil": "菲律宾语",
+    "ja": "Japanese",
+    "ko": "Korean",
+    "ms": "Malay",
+    "fil": "Filipino",
+    "th": "Thai",
+    "id": "Indonesian",
+    "vi": "Vietnamese",
+    "fr": "French",
+    "de": "German",
+    "es": "Spanish",
+    "pt": "Portuguese",
 }
-
-#: 语言代码 -> 显示名（界面菜单、浮窗徽标、OpenAI 提示词共用），等价于 :data:`LANGUAGES`
-LANG_NAMES: Dict[str, str] = LANGUAGES
-
-#: 兼容旧名（等价于 :data:`LANG_NAMES`）
-LANG_NAME: Dict[str, str] = LANG_NAMES
-
-#: 应用层语言代码 -> 引擎层语言短码（彩云 / Google / MyMemory 使用）
-LANG_CODE: Dict[str, str] = {
-    "zh-CN": "zh",
-    "en": "en",
-    "ja": "ja",
-    "ko": "ko",
-    "ms": "ms",
-    "fil": "fil",
-}
-
-#: 菜单可选的语言方向：(源语言, 目标语言)；菜单「翻译语言 ▸」按此顺序生成
-LANG_PAIRS: List[Tuple[str, str]] = [
-    ("zh-CN", "en"),
-    ("en", "zh-CN"),
-    ("zh-CN", "ja"),
-    ("ja", "zh-CN"),
-    ("zh-CN", "ko"),
-    ("ko", "zh-CN"),
-    ("zh-CN", "ms"),
-    ("ms", "zh-CN"),
-    ("zh-CN", "fil"),
-    ("fil", "zh-CN"),
-]
 
 #: 语言方向分隔符（菜单项文案，例如「中文 → English」）
 PAIR_ARROW = " → "
@@ -125,6 +105,8 @@ def engine_label(key: str, fallback: str = "") -> str:
     Returns:
         显示名。
     """
+    if not fallback:
+        fallback = ENGINE_LABELS.get(key, key)
     return i18n.engine_label(key, fallback)
 
 
@@ -140,9 +122,12 @@ CACHE_MAX_SIZE = 200
 #: 彩云被限流（HTTP 403/429）后的退避秒数，只重试一次
 RETRY_BACKOFF_SECONDS = 0.6
 
+#: 应用版本号（唯一来源：User-Agent、关于框、--version 均取自这里）
+APP_VERSION = "0.2.0"
+
 USER_AGENT = (
     "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
-    "(KHTML, like Gecko) Chrome/124.0 Safari/537.36 CC-IME/0.1.0"
+    "(KHTML, like Gecko) Chrome/124.0 Safari/537.36 CC-IME/" + APP_VERSION
 )
 
 _session_local = threading.local()
@@ -423,8 +408,10 @@ class CaiyunEngine(BaseEngine):
     chunk_limit = DEFAULT_CHUNK_LIMIT
     err_request = "彩云小译请求失败"
     err_parse = "彩云小译响应无法解析"
-    #: 彩云只支持 zh / en / ja / ko 互译（ms / fil 会返回 rc=-1「Unsupported trans_type」）
-    supported_languages = frozenset({"zh-CN", "en", "ja", "ko"})
+    #: 应用层语言代码 -> 彩云语言短码；彩云只支持 zh / en / ja / ko 互译
+    #: （其余语言会返回 rc=-1「Unsupported trans_type」，由 supports() 提前拦下）
+    CODE_MAP: Dict[str, str] = {"zh-CN": "zh", "en": "en", "ja": "ja", "ko": "ko"}
+    supported_languages = frozenset(CODE_MAP)
 
     def supports(self, src: str, tgt: str) -> bool:
         """彩云只支持 zh-CN / en / ja / ko 之间的互译。
@@ -436,7 +423,7 @@ class CaiyunEngine(BaseEngine):
         Returns:
             两端都在支持列表内返回 True；否则返回 False（调用方会跳过本引擎）。
         """
-        return src in self.supported_languages and tgt in self.supported_languages
+        return src != tgt and src in self.supported_languages and tgt in self.supported_languages
 
     def translate(self, text: str, src: str, tgt: str) -> str:
         """调用彩云小译接口翻译，超长文本先分块再逐块请求。
@@ -456,9 +443,11 @@ class CaiyunEngine(BaseEngine):
         if not cleaned:
             return ""
         resolved_src, resolved_tgt = _resolve_pair(src, tgt, cleaned)
-        src_code = LANG_CODE.get(resolved_src, "zh")
-        tgt_code = LANG_CODE.get(resolved_tgt, "en")
-        trans_type = "%s2%s" % (src_code, tgt_code)
+        if not self.supports(resolved_src, resolved_tgt):
+            raise EngineError(
+                i18n.t("engine.caiyun.unsupported", pair=pair_label(resolved_src, resolved_tgt))
+            )
+        trans_type = "%s2%s" % (self.CODE_MAP[resolved_src], self.CODE_MAP[resolved_tgt])
 
         results: List[str] = []
         for chunk in chunk_text(cleaned, limit=self.chunk_limit):
@@ -765,8 +754,8 @@ class OpenAICompatEngine(BaseEngine):
         resolved_src, resolved_tgt = _resolve_pair(src, tgt, cleaned)
         settings = _OPENAI_SETTINGS
         url = "%s/chat/completions" % settings["base_url"].rstrip("/")
-        src_name = LANG_NAMES.get(resolved_src, resolved_src)
-        tgt_name = LANG_NAMES.get(resolved_tgt, resolved_tgt)
+        src_name = LANGUAGES.get(resolved_src, resolved_src)
+        tgt_name = LANGUAGES.get(resolved_tgt, resolved_tgt)
         payload = {
             "model": settings["model"],
             "temperature": 0.2,
@@ -803,6 +792,289 @@ class OpenAICompatEngine(BaseEngine):
         if not translated:
             raise EngineError(i18n.t("engine.openai.empty"))
         return translated
+
+
+# ---------------------------------------------------------------------------
+# 自定义引擎（用户在 config.json → custom_engines 里自行添加的开源 / 第三方引擎）
+# ---------------------------------------------------------------------------
+#: 自定义引擎支持的类型：
+#: - libretranslate：开源 LibreTranslate（自建或公共实例），POST /translate
+#: - deepl：DeepL 官方 API（Free / Pro）
+#: - openai：任意 OpenAI 兼容 /chat/completions（Ollama、LM Studio、DeepSeek 等）
+#: - generic：通用 HTTP JSON 接口（url / headers / body / response_path 模板）
+CUSTOM_ENGINE_TYPES = ("libretranslate", "deepl", "openai", "generic")
+#: 内置引擎 key（自定义引擎不得占用）
+BUILTIN_ENGINE_KEYS = ("caiyun", "mymemory", "google", "openai")
+
+#: LibreTranslate 语言代码（应用代码 → LibreTranslate 代码；未列出的原样传递）
+_LIBRE_CODES: Dict[str, str] = {"zh-CN": "zh", "zh-TW": "zt", "fil": "tl"}
+#: DeepL 语言代码（源语言 / 目标语言）
+_DEEPL_SOURCE: Dict[str, str] = {
+    "zh-CN": "ZH", "zh-TW": "ZH", "en": "EN", "ja": "JA", "ko": "KO",
+    "de": "DE", "fr": "FR", "es": "ES", "pt": "PT", "id": "ID", "vi": "VI", "th": "TH",
+}
+_DEEPL_TARGET: Dict[str, str] = {
+    "zh-CN": "ZH-HANS", "zh-TW": "ZH-HANT", "en": "EN-US", "ja": "JA", "ko": "KO",
+    "de": "DE", "fr": "FR", "es": "ES", "pt": "PT-BR", "id": "ID", "vi": "VI", "th": "TH",
+}
+#: 自定义引擎 key 规则：小写字母开头，仅含小写字母 / 数字 / 下划线，2~32 位
+_CUSTOM_KEY_RE = re.compile(r"^[a-z][a-z0-9_]{1,31}$")
+
+
+def _fill_template(value: Any, ctx: Dict[str, str]) -> Any:
+    """递归替换模板中的 ``{text}`` / ``{src}`` / ``{tgt}`` / ``{api_key}`` 占位符。"""
+    if isinstance(value, str):
+        out = value
+        for key, val in ctx.items():
+            out = out.replace("{%s}" % key, str(val))
+        return out
+    if isinstance(value, list):
+        return [_fill_template(item, ctx) for item in value]
+    if isinstance(value, dict):
+        return {k: _fill_template(v, ctx) for k, v in value.items()}
+    return value
+
+
+def _pick_path(data: Any, path: str) -> Any:
+    """按点分路径取值（列表用数字下标），例如 ``translations.0.text``。"""
+    current = data
+    for part in [seg for seg in str(path or "").split(".") if seg]:
+        if isinstance(current, list):
+            try:
+                current = current[int(part)]
+            except (ValueError, IndexError):
+                return None
+        elif isinstance(current, dict):
+            if part not in current:
+                return None
+            current = current[part]
+        else:
+            return None
+    return current
+
+
+class CustomEngine(BaseEngine):
+    """由 config.json 的 ``custom_engines`` 项动态生成的自定义引擎。
+
+    Args:
+        spec: 配置字典（key / name / type / url / api_key / model / ...）。
+        kind: 引擎类型，见 :data:`CUSTOM_ENGINE_TYPES`。
+    """
+
+    def __init__(self, spec: Dict[str, Any], kind: str) -> None:
+        self.spec = dict(spec)
+        self.kind = kind
+        self.key = str(spec.get("key") or "").strip().lower()
+        self.label = str(spec.get("name") or self.key).strip() or self.key
+        self.url = str(spec.get("url") or spec.get("base_url") or "").strip()
+        self.api_key = str(spec.get("api_key") or "").strip()
+        self.model = str(spec.get("model") or "").strip()
+        try:
+            read_timeout = float(spec.get("timeout", 8.0) or 8.0)
+        except (TypeError, ValueError):
+            read_timeout = 8.0
+        self.timeout = (3.5, max(1.0, min(60.0, read_timeout)))
+        self.chunk_limit = DEFAULT_CHUNK_LIMIT
+        lang_map = spec.get("lang_map")
+        self.lang_map: Dict[str, str] = dict(lang_map) if isinstance(lang_map, dict) else {}
+
+    def available(self) -> bool:
+        """是否已完成配置：openai 需 url + model；deepl 可省略 url；其余需 url。"""
+        if self.kind == "deepl":
+            return True  # url 可留空（按 api_key 后缀自动选 Free / Pro 官方地址）
+        if self.kind == "openai":
+            return bool(self.url and self.model)
+        return bool(self.url)
+
+    def supports(self, src: str, tgt: str) -> bool:
+        """是否支持 ``src -> tgt``；DeepL 不支持的语言（ms / fil）会被跳过。"""
+        if src == tgt:
+            return False
+        if self.kind == "deepl":
+            return src in _DEEPL_SOURCE and tgt in _DEEPL_TARGET
+        return True
+
+    def _code(self, app_code: str, target: bool = False) -> str:
+        """把应用语言代码映射为当前引擎使用的代码。"""
+        mapped = self.lang_map.get(app_code)
+        if mapped:
+            return str(mapped)
+        if self.kind == "libretranslate":
+            return _LIBRE_CODES.get(app_code, app_code)
+        if self.kind == "deepl":
+            return (_DEEPL_TARGET if target else _DEEPL_SOURCE).get(app_code, app_code.upper())
+        return app_code
+
+    def translate(self, text: str, src: str, tgt: str) -> str:
+        """调用自定义引擎翻译，超长文本先分块再逐块请求。"""
+        cleaned = (text or "").strip()
+        if not cleaned:
+            return ""
+        if not self.available():
+            raise EngineError(i18n.t("engine.custom.not_configured", name=self.label))
+        resolved_src, resolved_tgt = _resolve_pair(src, tgt, cleaned)
+        if not self.supports(resolved_src, resolved_tgt):
+            raise EngineError(
+                i18n.t(
+                    "engine.custom.unsupported",
+                    name=self.label,
+                    pair=pair_label(resolved_src, resolved_tgt),
+                )
+            )
+        results: List[str] = []
+        for chunk in chunk_text(cleaned, limit=self.chunk_limit):
+            results.append(self._translate_chunk(chunk, resolved_src, resolved_tgt))
+        return "".join(results)
+
+    def _translate_chunk(self, text: str, src: str, tgt: str) -> str:
+        """按引擎类型构造请求并解析译文。"""
+        err_request = i18n.t("engine.custom.err_request", name=self.label)
+        err_parse = i18n.t("engine.custom.err_parse", name=self.label)
+        bad = i18n.t("engine.custom.bad_response", name=self.label)
+
+        if self.kind == "libretranslate":
+            url = self.url.rstrip("/")
+            if not url.endswith("/translate"):
+                url += "/translate"
+            payload: Dict[str, Any] = {
+                "q": text,
+                "source": self._code(src),
+                "target": self._code(tgt, True),
+                "format": "text",
+            }
+            if self.api_key:
+                payload["api_key"] = self.api_key
+            _status, data = _http_json("post", url, self.timeout, err_request, err_parse, json=payload)
+            if not isinstance(data, dict):
+                raise EngineError(bad)
+            translated = str(data.get("translatedText", "") or "")
+            if not translated.strip():
+                raise EngineError(bad)
+            return html.unescape(translated)
+
+        if self.kind == "deepl":
+            base = self.url or (
+                "https://api-free.deepl.com" if self.api_key.endswith(":fx") else "https://api.deepl.com"
+            )
+            url = base.rstrip("/")
+            if not url.endswith("/v2/translate"):
+                url += "/v2/translate"
+            payload = {"text": [text], "target_lang": self._code(tgt, True)}
+            source_code = self._code(src)
+            if source_code:
+                payload["source_lang"] = source_code
+            headers = {"Authorization": "DeepL-Auth-Key %s" % self.api_key}
+            _status, data = _http_json(
+                "post", url, self.timeout, err_request, err_parse, json=payload, headers=headers
+            )
+            try:
+                translated = str(data["translations"][0]["text"])
+            except (KeyError, IndexError, TypeError) as exc:
+                raise EngineError(bad) from exc
+            if not translated.strip():
+                raise EngineError(bad)
+            return translated
+
+        if self.kind == "openai":
+            url = self.url.rstrip("/")
+            if not url.endswith("/chat/completions"):
+                url += "/chat/completions"
+            payload = {
+                "model": self.model,
+                "temperature": 0.2,
+                "messages": [
+                    {
+                        "role": "system",
+                        "content": (
+                            "You are a professional translator. Translate the user's text "
+                            "from %s to %s. Output only the translated text."
+                            % (LANGUAGES.get(src, src), LANGUAGES.get(tgt, tgt))
+                        ),
+                    },
+                    {"role": "user", "content": text},
+                ],
+            }
+            headers = {"Content-Type": "application/json"}
+            if self.api_key:
+                headers["Authorization"] = "Bearer %s" % self.api_key
+            _status, data = _http_json(
+                "post", url, self.timeout, err_request, err_parse, json=payload, headers=headers
+            )
+            try:
+                translated = str(data["choices"][0]["message"]["content"]).strip()
+            except (KeyError, IndexError, TypeError) as exc:
+                raise EngineError(bad) from exc
+            if not translated:
+                raise EngineError(i18n.t("engine.custom.empty", name=self.label))
+            return translated
+
+        # generic：通用 HTTP JSON 模板
+        method = str(self.spec.get("method") or "POST").strip().upper()
+        if method not in ("GET", "POST"):
+            method = "POST"
+        ctx = {
+            "text": text,
+            "src": self._code(src),
+            "tgt": self._code(tgt, True),
+            "api_key": self.api_key,
+        }
+        url = _fill_template(self.url, ctx)
+        raw_headers = self.spec.get("headers")
+        headers = _fill_template(raw_headers, ctx) if isinstance(raw_headers, dict) else {}
+        body = _fill_template(self.spec.get("body"), ctx)
+        kwargs: Dict[str, Any] = {"headers": {str(k): str(v) for k, v in headers.items()}}
+        if method == "GET":
+            kwargs["params"] = body if isinstance(body, dict) else {}
+        elif isinstance(body, str):
+            kwargs["data"] = body.encode("utf-8")
+        elif body is not None:
+            kwargs["json"] = body
+        _status, data = _http_json(
+            method.lower(), url, self.timeout, err_request, err_parse, **kwargs
+        )
+        path = str(self.spec.get("response_path") or "").strip()
+        value = _pick_path(data, path) if path else None
+        if value is None and isinstance(data, dict):
+            value = data.get("translatedText") or data.get("translation")
+        if value is None or not str(value).strip():
+            raise EngineError(bad)
+        return html.unescape(str(value))
+
+
+def configure_custom_engines(specs: Any) -> List[str]:
+    """注册 / 刷新自定义引擎（先移除上一次注册的自定义引擎，再按配置顺序注册）。
+
+    非法项（缺 key、key 冲突、未知 type、key 不合规）会被静默忽略，不影响内置引擎。
+
+    Args:
+        specs: config.json 的 ``custom_engines`` 列表。
+
+    Returns:
+        本次成功注册的引擎 key 列表。
+    """
+    for key in list(ENGINES):
+        if key not in BUILTIN_ENGINE_KEYS:
+            ENGINES.pop(key, None)
+    for key in list(ENGINE_LABELS):
+        if key != "auto" and key not in BUILTIN_ENGINE_KEYS:
+            ENGINE_LABELS.pop(key, None)
+    added: List[str] = []
+    if not isinstance(specs, (list, tuple)):
+        return added
+    used = set(ENGINES) | {"auto"}
+    for spec in specs:
+        if not isinstance(spec, dict):
+            continue
+        key = str(spec.get("key") or "").strip().lower()
+        kind = str(spec.get("type") or "generic").strip().lower()
+        if not _CUSTOM_KEY_RE.match(key) or key in used or kind not in CUSTOM_ENGINE_TYPES:
+            continue
+        engine = CustomEngine(spec, kind)
+        ENGINES[key] = engine
+        ENGINE_LABELS[key] = engine.label
+        used.add(key)
+        added.append(key)
+    return added
 
 
 # ---------------------------------------------------------------------------
@@ -923,6 +1195,13 @@ def _build_order(preferred: str) -> List[str]:
     openai_engine = ENGINES.get("openai")
     if openai_engine is not None and openai_engine.available():
         chain.append("openai")
+    # 自定义引擎（按注册顺序）追加在最后，仅在已启用且配置完整时参与自动回退
+    for key in ENGINES:
+        if key in chain or key == "openai":
+            continue
+        engine = ENGINES[key]
+        if engine.available():
+            chain.append(key)
     if not preferred or preferred == "auto" or preferred not in ENGINES:
         return chain
     return [preferred] + [key for key in chain if key != preferred]
@@ -961,7 +1240,7 @@ def translate_with_fallback(
 
     Args:
         text: 原文。
-        src: 源语言，``zh-CN`` / ``en`` / ``ja`` / ``ko`` / ``ms`` / ``fil`` / ``auto``。
+        src: 源语言（见 :data:`LANGUAGES` 的 14 种语言代码，或 ``auto``）。
         tgt: 目标语言。
         preferred: 优先引擎 key 或 ``auto``。
 

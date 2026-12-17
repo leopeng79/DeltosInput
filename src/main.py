@@ -54,6 +54,7 @@ import config
 import engines
 import i18n
 import shortcut
+import themes
 import win_input
 from hotkey import HotkeyThread
 from ui_float import FloatWindow, PoolTask, configure_pool
@@ -63,7 +64,7 @@ from ui_popup import PopupWindow
 # 产品信息
 # ---------------------------------------------------------------------------
 APP_NAME = "CC"
-APP_VERSION = "0.1.0"
+APP_VERSION = engines.APP_VERSION
 APP_TITLE = "CC · 边写边译"
 
 MUTEX_NAME = "Global\\CC_IME_SingleInstance"
@@ -102,21 +103,8 @@ FLOAT_FALLBACK_HOTKEYS: List[str] = ["F10", "F6", "Ctrl+Alt+F9"]
 #: 划词热键的候选回退链（单键优先，最后才退到组合键）
 SELECT_FALLBACK_HOTKEYS: List[str] = ["F7", "F4", "Ctrl+Alt+T"]
 
-#: 引擎菜单项：(key, 显示名)，名字统一来自 engines.ENGINE_LABELS
-_ENGINE_MENU_ITEMS: List[Tuple[str, str]] = list(engines.ENGINE_LABELS.items())
-_ENGINE_LABELS: Dict[str, str] = engines.ENGINE_LABELS
-
-#: 兼容旧名：可选目标语言 (语言代码, 显示名)。菜单已改用 engines.LANG_PAIRS（双向方向），
-#: 此常量仅为旧调用方与测试保留。
-_TARGET_LANG_ITEMS: List[Tuple[str, str]] = [
-    ("en", "English"),
-    ("zh-CN", "中文"),
-    ("ja", "日本語"),
-    ("ko", "韩语"),
-]
-
-#: 菜单「翻译语言 ▸」的候选方向：(源语言, 目标语言)
-_LANG_PAIR_ITEMS: List[Tuple[str, str]] = list(engines.LANG_PAIRS)
+#: 菜单「界面风格 ▸」的选项：(风格名, 文案 key)
+_THEME_ITEMS: List[Tuple[str, str]] = [(name, "theme." + name) for name in themes.THEME_ORDER]
 #: 界面语言选项：(配置值, 文案 key)
 _UI_LANG_ITEMS: List[Tuple[str, str]] = [
     ("auto", "menu.ui_lang_auto"),
@@ -265,11 +253,14 @@ class AppController(QObject):
         self._action_autostart: Optional[QAction] = None
         self._action_shortcut: Optional[QAction] = None
         self._engine_group: Optional[QActionGroup] = None
-        self._lang_group: Optional[QActionGroup] = None
+        self._src_lang_group: Optional[QActionGroup] = None
+        self._tgt_lang_group: Optional[QActionGroup] = None
+        self._theme_group: Optional[QActionGroup] = None
         self._ui_lang_group: Optional[QActionGroup] = None
         self._engine_actions: Dict[str, QAction] = {}
-        self._lang_actions: Dict[Tuple[str, str], QAction] = {}
-        self._action_more_langs: Optional[QAction] = None
+        self._src_lang_actions: Dict[str, QAction] = {}
+        self._tgt_lang_actions: Dict[str, QAction] = {}
+        self._theme_actions: Dict[str, QAction] = {}
         #: 期望热键（小写） -> 实际生效热键，例如 {"f9": "F10"}
         self._bound_keys: Dict[str, str] = {}
         self._select_busy: bool = False
@@ -307,7 +298,7 @@ class AppController(QObject):
         self._engine_group = QActionGroup(self)
         self._engine_group.setExclusive(True)
         self._engine_actions = {}
-        for key, label in _ENGINE_MENU_ITEMS:
+        for key, label in engines.ENGINE_LABELS.items():
             action = QAction(i18n.engine_label(key, label), self)
             action.setCheckable(True)
             action.setData(key)
@@ -316,22 +307,30 @@ class AppController(QObject):
             self._engine_actions[key] = action
         self._engine_group.triggered.connect(self._on_menu_engine_triggered)
 
-        # 翻译语言（互斥勾选，由 engines.LANG_PAIRS 生成）
+        # 翻译语言（源语言 / 目标语言各自互斥勾选，任意两种语言可互译）
         lang_menu = menu.addMenu(i18n.t("menu.lang"))
-        self._lang_group = QActionGroup(self)
-        self._lang_group.setExclusive(True)
-        self._lang_actions = {}
-        for pair in _LANG_PAIR_ITEMS:
-            action = QAction(engines.pair_label(pair[0], pair[1]), self)
-            action.setCheckable(True)
-            action.setData(pair)
-            self._lang_group.addAction(action)
-            lang_menu.addAction(action)
-            self._lang_actions[pair] = action
-        self._lang_group.triggered.connect(self._on_menu_lang_triggered)
-        lang_menu.addSeparator()
-        self._action_more_langs = lang_menu.addAction(i18n.t("menu.more_langs"))
-        self._action_more_langs.setEnabled(False)
+        self._src_lang_actions = {}
+        self._tgt_lang_actions = {}
+        for role, title_key in (("src", "menu.src_lang"), ("tgt", "menu.tgt_lang")):
+            sub = lang_menu.addMenu(i18n.t(title_key))
+            group = QActionGroup(self)
+            group.setExclusive(True)
+            store: Dict[str, QAction] = {}
+            for code in engines.LANGUAGES:
+                action = QAction(i18n.lang_name(code), self)
+                action.setCheckable(True)
+                action.setData(code)
+                group.addAction(action)
+                sub.addAction(action)
+                store[code] = action
+            if role == "src":
+                self._src_lang_group = group
+                self._src_lang_actions = store
+                group.triggered.connect(self._on_menu_src_lang_triggered)
+            else:
+                self._tgt_lang_group = group
+                self._tgt_lang_actions = store
+                group.triggered.connect(self._on_menu_tgt_lang_triggered)
 
         menu.addSeparator()
 
@@ -371,6 +370,20 @@ class AppController(QObject):
             ui_lang_menu.addAction(action)
         self._ui_lang_group.triggered.connect(self._on_menu_ui_lang_triggered)
 
+        # 界面风格（互斥勾选：系统默认 / 马卡龙色 / 莫兰迪色 / 赛博风 / GTA6 风 / 像素风）
+        theme_menu = menu.addMenu(i18n.t("menu.theme"))
+        self._theme_group = QActionGroup(self)
+        self._theme_group.setExclusive(True)
+        self._theme_actions = {}
+        for name, key in _THEME_ITEMS:
+            action = QAction(i18n.t(key), self)
+            action.setCheckable(True)
+            action.setData(name)
+            self._theme_group.addAction(action)
+            theme_menu.addAction(action)
+            self._theme_actions[name] = action
+        self._theme_group.triggered.connect(self._on_menu_theme_triggered)
+
         menu.addSeparator()
 
         action_quit = menu.addAction(i18n.t("menu.quit"))
@@ -399,12 +412,11 @@ class AppController(QObject):
         for key, action in self._engine_actions.items():
             action.setChecked(key == engine)
 
-        current_pair = (
-            str(self._cfg.get("source_lang", "zh-CN") or "zh-CN"),
-            str(self._cfg.get("target_lang", "en") or "en"),
-        )
-        for pair, action in self._lang_actions.items():
-            action.setChecked(pair == current_pair)
+        source_lang, target_lang = self._current_pair()
+        for code, action in self._src_lang_actions.items():
+            action.setChecked(code == source_lang)
+        for code, action in self._tgt_lang_actions.items():
+            action.setChecked(code == target_lang)
 
         if self._action_auto_send is not None:
             self._action_auto_send.setChecked(bool(self._cfg.get("auto_send", True)))
@@ -416,6 +428,9 @@ class AppController(QObject):
         if self._ui_lang_group is not None:
             for action in self._ui_lang_group.actions():
                 action.setChecked(str(action.data() or "auto") == ui_pref)
+        theme_pref = themes.normalize(ui_cfg.get("theme") if isinstance(ui_cfg, dict) else None)
+        for name, action in self._theme_actions.items():
+            action.setChecked(name == theme_pref)
 
     # -- 托盘 -------------------------------------------------------------
     def _build_tray(self) -> None:
@@ -631,7 +646,10 @@ class AppController(QObject):
         if pref not in ("auto", "zh", "en"):
             pref = "auto"
         # 换成新字典整体替换，避免与 DEFAULT_CONFIG 共享嵌套对象
-        self._cfg["ui"] = {"lang": pref}
+        ui_cfg = self._cfg.get("ui")
+        ui_cfg = dict(ui_cfg) if isinstance(ui_cfg, dict) else {}
+        ui_cfg["lang"] = pref
+        self._cfg["ui"] = ui_cfg
         i18n.set_language(pref)
         config.save_config(self._cfg)
         self._rebuild_menu()
@@ -639,19 +657,80 @@ class AppController(QObject):
         self.popup.retranslate_ui()
         self._notify(i18n.t("app.name"), i18n.t("menu.ui_lang_switched"), warning=False)
 
+    def _on_menu_theme_triggered(self, action: QAction) -> None:
+        """菜单「界面风格」被点击。
+
+        Args:
+            action: 被触发的 QAction，data() 为风格名。
+        """
+        self.apply_theme(str(action.data() or themes.DEFAULT_THEME))
+
+    def apply_theme(self, name: str) -> None:
+        """切换界面风格：写配置并立即刷新浮窗、划词弹窗与菜单勾选。
+
+        Args:
+            name: 风格名，见 :data:`themes.THEME_ORDER`；未知值回退系统默认。
+        """
+        theme = themes.normalize(name)
+        ui_cfg = self._cfg.get("ui")
+        ui_cfg = dict(ui_cfg) if isinstance(ui_cfg, dict) else {}
+        ui_cfg["theme"] = theme
+        self._cfg["ui"] = ui_cfg
+        config.save_config(self._cfg)
+        self.float_window.apply_theme(theme)
+        self.popup.apply_theme(theme)
+        self._refresh_menu()
+        self._notify(
+            i18n.t("app.name"),
+            "%s：%s" % (i18n.t("menu.theme_switched"), i18n.t("theme." + theme)),
+            warning=False,
+        )
+
     def _on_swap_languages(self) -> None:
         """菜单「⇄ 交换源语言/目标语言」：与点击浮窗语言徽标等价。"""
         self.float_window.swap_languages()
 
-    def _on_menu_lang_triggered(self, action: QAction) -> None:
-        """菜单「翻译语言」被点击。
+    def _current_pair(self) -> Tuple[str, str]:
+        """读取当前配置里的 ``(源语言, 目标语言)``（未知代码回退默认值）。"""
+        source_lang = str(self._cfg.get("source_lang", "zh-CN") or "zh-CN")
+        target_lang = str(self._cfg.get("target_lang", "en") or "en")
+        if source_lang not in engines.LANGUAGES:
+            source_lang = "zh-CN"
+        if target_lang not in engines.LANGUAGES:
+            target_lang = "en"
+        return source_lang, target_lang
+
+    def _on_menu_src_lang_triggered(self, action: QAction) -> None:
+        """菜单「源语言」被点击：只改源语言；若与目标语言相同则自动对调。
 
         Args:
-            action: 被触发的 QAction，data() 为 ``(源语言, 目标语言)`` 二元组。
+            action: 被触发的 QAction，data() 为语言代码。
         """
-        data = action.data()
-        if isinstance(data, (tuple, list)) and len(data) == 2:
-            self._apply_lang_pair(str(data[0]), str(data[1]))
+        code = str(action.data() or "")
+        if code not in engines.LANGUAGES:
+            return
+        source_lang, target_lang = self._current_pair()
+        if code == target_lang:
+            source_lang, target_lang = target_lang, source_lang
+        else:
+            source_lang = code
+        self._apply_lang_pair(source_lang, target_lang)
+
+    def _on_menu_tgt_lang_triggered(self, action: QAction) -> None:
+        """菜单「目标语言」被点击：只改目标语言；若与源语言相同则自动对调。
+
+        Args:
+            action: 被触发的 QAction，data() 为语言代码。
+        """
+        code = str(action.data() or "")
+        if code not in engines.LANGUAGES:
+            return
+        source_lang, target_lang = self._current_pair()
+        if code == source_lang:
+            source_lang, target_lang = target_lang, source_lang
+        else:
+            target_lang = code
+        self._apply_lang_pair(source_lang, target_lang)
 
     def _apply_lang_pair(self, source_lang: str, target_lang: str) -> None:
         """切换翻译方向：写配置、刷新浮窗语言徽标与占位文案，浮窗可见时立即重译。
@@ -757,7 +836,7 @@ class AppController(QObject):
         """菜单「关于 CC」：展示产品信息、当前引擎与热键。"""
         float_key, select_key = self._display_keys()
         engine_key = str(self._cfg.get("engine", "auto") or "auto")
-        engine_label = engines.engine_label(engine_key, _ENGINE_LABELS.get(engine_key, engine_key))
+        engine_label = engines.engine_label(engine_key, engines.ENGINE_LABELS.get(engine_key, engine_key))
         source_lang = str(self._cfg.get("source_lang", "zh-CN") or "zh-CN")
         target_lang = str(self._cfg.get("target_lang", "en") or "en")
         box = QMessageBox(self._dialog_parent())
@@ -927,6 +1006,18 @@ def _run_check(app: QApplication, controller: AppController) -> int:
         app.processEvents()
         assert float_window.windowTitle() == i18n.t("app.title"), "界面语言未恢复"
 
+        # 界面风格自检：切到赛博风再切回原设置（config 复原）
+        theme0 = themes.normalize(
+            (controller._cfg.get("ui") or {}).get("theme") if isinstance(controller._cfg.get("ui"), dict) else None
+        )
+        controller.apply_theme("cyberpunk")
+        app.processEvents()
+        assert "#00E5FF" in float_window.styleSheet(), "界面风格未生效"
+        assert "#0A0E1A" in controller.popup.styleSheet(), "划词弹窗风格未同步"
+        controller.apply_theme(theme0)
+        app.processEvents()
+        assert float_window.styleSheet() == themes.float_qss(theme0), "界面风格未恢复"
+
         controller.shutdown()
     except Exception as exc:  # noqa: BLE001 - 自检失败要给出明确退出码
         print("[check] FAILED: %s: %s" % (exc.__class__.__name__, exc))
@@ -964,6 +1055,7 @@ def main(argv: Optional[list] = None) -> int:
     ui_cfg = cfg.get("ui")
     i18n.set_language(ui_cfg.get("lang", "auto") if isinstance(ui_cfg, dict) else "auto")
     engines.configure_openai(cfg.get("openai") or {})
+    engines.configure_custom_engines(cfg.get("custom_engines") or [])
 
     # 允许用环境变量换一个互斥体名（自检/测试时可在已运行实例旁边再跑一个 --check）
     mutex_name = os.environ.get("CC_MUTEX_NAME", "").strip() or MUTEX_NAME

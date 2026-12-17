@@ -20,7 +20,8 @@ from __future__ import annotations
 
 import math
 import threading
-from typing import Any, Callable, Dict, List, Optional
+from functools import lru_cache
+from typing import Any, Callable, Dict, Optional
 
 from PySide6.QtCore import (
     QObject,
@@ -53,6 +54,7 @@ from PySide6.QtWidgets import (
     QLabel,
     QMenu,
     QPushButton,
+    QSizePolicy,
     QSplitter,
     QTextBrowser,
     QTextEdit,
@@ -63,75 +65,9 @@ from PySide6.QtWidgets import (
 import config
 import engines
 import i18n
+import themes
 import win_input
 
-_STYLE = """
-QFrame#card {
-    background: #FFFFFF;
-    border: 1px solid #E5E7EB;
-    border-radius: 12px;
-}
-QLabel#titleLabel {
-    color: #111827;
-    font-size: 15px;
-    font-weight: 600;
-}
-QPushButton#langBadge {
-    color: #2563EB;
-    font-size: 12px;
-    font-weight: 600;
-    background: #EFF6FF;
-    border: none;
-    border-radius: 8px;
-    padding: 2px 8px;
-}
-QPushButton#langBadge:hover { background: #DBEAFE; }
-QPushButton#langBadge:pressed { background: #BFDBFE; }
-QPushButton#iconBtn {
-    background: transparent;
-    border: none;
-    border-radius: 8px;
-    padding: 0px;
-}
-QPushButton#iconBtn:hover { background: #F3F4F6; }
-QPushButton#iconBtn:pressed { background: #E5E7EB; }
-QPushButton#iconBtn:checked { background: #EFF6FF; }
-QPushButton#iconBtn::menu-indicator { image: none; width: 0px; }
-QComboBox {
-    color: #111827;
-    background: #F9FAFB;
-    border: 1px solid #E5E7EB;
-    border-radius: 8px;
-    padding: 3px 8px;
-    min-width: 96px;
-    font-size: 12px;
-}
-QComboBox:hover { border: 1px solid #2563EB; }
-QComboBox::drop-down { border: none; width: 18px; }
-QComboBox QAbstractItemView {
-    background: #FFFFFF;
-    border: 1px solid #E5E7EB;
-    selection-background-color: #EFF6FF;
-    selection-color: #111827;
-    color: #111827;
-}
-QTextEdit#inputEdit, QTextBrowser#preview {
-    background: #F9FAFB;
-    border: 1px solid #E5E7EB;
-    border-radius: 8px;
-    padding: 8px;
-    color: #111827;
-    font-size: 15px;
-}
-QTextEdit#inputEdit:focus { border: 1px solid #2563EB; }
-QLabel#statusLabel { color: #6B7280; font-size: 12px; }
-QLabel#hintLabel { color: #9CA3AF; font-size: 11px; }
-QMenu { background: #FFFFFF; border: 1px solid #E5E7EB; padding: 4px 0; }
-QMenu::item { padding: 5px 22px 5px 26px; color: #111827; font-size: 13px; }
-QMenu::item:selected { background: #EFF6FF; }
-QMenu::item:checked { font-weight: 600; color: #2563EB; }
-QSplitter::handle { background: transparent; }
-"""
 
 #: 标题栏拖动区域高度（窗口内 y 不超过该值即视为拖标题栏）
 _DRAG_HEIGHT = 46
@@ -251,25 +187,28 @@ def _paint_icon(kind: str, color: str) -> QPixmap:
     return pixmap
 
 
-def _icon_for(kind: str) -> QIcon:
-    """生成带 Normal / Active / On（勾选蓝）状态的 QIcon。
+@lru_cache(maxsize=64)
+def _icon_for(kind: str, colors: tuple) -> QIcon:
+    """生成带 Normal / Active / On（勾选）状态的 QIcon（按图标类型 + 四态颜色缓存）。
 
     Args:
         kind: 图标类型，见 :func:`_paint_icon`。
+        colors: 四态颜色 ``(常态, 悬停, 勾选, 勾选悬停)``，来自 :func:`themes.icon_colors`。
 
     Returns:
-        QIcon 实例；按钮 checked 时自动使用蓝色（State.On）图标。
+        QIcon 实例；按钮 checked 时自动使用 State.On 图标。
     """
+    normal, hover, on, on_hover = colors
     icon = QIcon()
-    icon.addPixmap(_paint_icon(kind, "#6B7280"), QIcon.Mode.Normal, QIcon.State.Off)
-    icon.addPixmap(_paint_icon(kind, "#2563EB"), QIcon.Mode.Normal, QIcon.State.On)
-    icon.addPixmap(_paint_icon(kind, "#374151"), QIcon.Mode.Active, QIcon.State.Off)
-    icon.addPixmap(_paint_icon(kind, "#1D4ED8"), QIcon.Mode.Active, QIcon.State.On)
+    icon.addPixmap(_paint_icon(kind, normal), QIcon.Mode.Normal, QIcon.State.Off)
+    icon.addPixmap(_paint_icon(kind, on), QIcon.Mode.Normal, QIcon.State.On)
+    icon.addPixmap(_paint_icon(kind, hover), QIcon.Mode.Active, QIcon.State.Off)
+    icon.addPixmap(_paint_icon(kind, on_hover), QIcon.Mode.Active, QIcon.State.On)
     return icon
 
 
 def _make_icon_button(
-    parent: QWidget, kind: str, tooltip: str, *, checkable: bool = False
+    parent: QWidget, kind: str, tooltip: str, colors: tuple, *, checkable: bool = False
 ) -> QPushButton:
     """创建标题栏用的图标按钮（无文字，鼠标悬停由 tooltip 显示名称）。
 
@@ -277,6 +216,7 @@ def _make_icon_button(
         parent: 父控件。
         kind: 图标类型，见 :func:`_paint_icon`。
         tooltip: 悬停提示文字。
+        colors: 图标四态颜色（随界面风格变化）。
         checkable: 是否可勾选（钉住按钮用）。
 
     Returns:
@@ -290,7 +230,7 @@ def _make_icon_button(
     button.setToolTip(tooltip)
     button.setCheckable(checkable)
     button.setIconSize(QSize(_ICON_SIZE, _ICON_SIZE))
-    button.setIcon(_icon_for(kind))
+    button.setIcon(_icon_for(kind, colors))
     return button
 
 
@@ -442,7 +382,13 @@ class FloatWindow(QWidget):
         self._footer: Optional[QWidget] = None
         self._card_layout: Optional[QVBoxLayout] = None
         self._title_bar: Optional[QHBoxLayout] = None
-        self._lang_actions: List[Any] = []
+        self._src_actions: Dict[str, Any] = {}
+        self._tgt_actions: Dict[str, Any] = {}
+        self._icon_buttons: Dict[str, QPushButton] = {}
+        self._theme: str = themes.DEFAULT_THEME
+        self._status_text: str = ""
+        self._status_error: bool = False
+        self._auto_width: int = 0
 
         self._bridge = _TranslateBridge(self)
         self._bridge.done.connect(self._on_translate_done)
@@ -453,7 +399,7 @@ class FloatWindow(QWidget):
 
         self._init_window()
         self._build_ui()
-        self.setStyleSheet(_STYLE)
+        self.apply_theme(self._configured_theme())
 
         self._input_edit.textChanged.connect(self._on_text_changed)
         self._input_edit.submit.connect(self._on_submit)
@@ -469,12 +415,21 @@ class FloatWindow(QWidget):
         self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground, True)
         self.setMouseTracking(True)
         window_cfg = self._cfg.get("window") or {}
-        width = int(window_cfg.get("width", 640) or 640)
-        width = max(_MIN_WIDTH, width)
+        width = self._configured_width()
         self._pinned = bool(window_cfg.get("pinned", False))
         self.resize(width, _MIN_HEIGHT)
         self.setMinimumSize(_MIN_WIDTH, _MIN_HEIGHT)
         self._apply_window_flags()
+
+    def _configured_width(self) -> int:
+        """读取配置里的浮窗宽度（不小于 ``_MIN_WIDTH``）。
+
+        Returns:
+            配置宽度（像素）。
+        """
+        window_cfg = self._cfg.get("window") or {}
+        width = int(window_cfg.get("width", 640) or 640)
+        return max(_MIN_WIDTH, width)
 
     def _apply_window_flags(self) -> None:
         """按 ``_pinned`` 应用窗口标志：钉住 = 始终置顶；不钉住 = 普通层级（可被浏览器盖住）。"""
@@ -520,18 +475,25 @@ class FloatWindow(QWidget):
         self._lang_badge.setCursor(Qt.CursorShape.PointingHandCursor)
         self._lang_badge.setToolTip(i18n.t("float.tip.badge"))
         self._lang_badge.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+        self._lang_badge.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed)
         self._lang_badge.clicked.connect(self.swap_languages)
 
-        # 语言选择：图标按钮（地球），悬停提示「翻译语言」，点开列出全部方向
-        self._lang_btn = _make_icon_button(card, "globe", i18n.t("float.tip.lang"))
+        # 语言选择：图标按钮（地球），悬停提示「翻译语言」，点开选择源语言 / 目标语言
+        colors = themes.icon_colors(self._theme)
+        self._lang_btn = _make_icon_button(card, "globe", i18n.t("float.tip.lang"), colors)
+        self._icon_buttons["globe"] = self._lang_btn
         self._lang_menu = QMenu(self)
-        for src, tgt in engines.LANG_PAIRS:
-            action = self._lang_menu.addAction(engines.pair_label(src, tgt))
-            action.setCheckable(True)
-            action.setData((src, tgt))
-            self._lang_actions.append(action)
+        self._lang_src_menu = self._lang_menu.addMenu(i18n.t("menu.src_lang"))
+        self._lang_tgt_menu = self._lang_menu.addMenu(i18n.t("menu.tgt_lang"))
+        for code in engines.LANGUAGES:
+            for menu, store in ((self._lang_src_menu, self._src_actions), (self._lang_tgt_menu, self._tgt_actions)):
+                action = menu.addAction(i18n.lang_name(code))
+                action.setCheckable(True)
+                action.setData(code)
+                store[code] = action
         # QMenu.triggered 会把被点击的 QAction 传进来（QAction.triggered 传的是 checked 布尔）
-        self._lang_menu.triggered.connect(self._on_lang_action_triggered)
+        self._lang_src_menu.triggered.connect(self._on_lang_action_triggered)
+        self._lang_tgt_menu.triggered.connect(self._on_lang_action_triggered)
         self._lang_menu.aboutToShow.connect(self._sync_lang_menu)
         self._lang_btn.setMenu(self._lang_menu)
 
@@ -540,13 +502,18 @@ class FloatWindow(QWidget):
             card,
             "pin",
             i18n.t("float.tip.pin"),
+            colors,
             checkable=True,
         )
+        self._icon_buttons["pin"] = self._pin_btn
         self._pin_btn.setChecked(self._pinned)
         self._pin_btn.clicked.connect(self.set_pinned)
 
         # 收起 / 展开（折叠成只剩标题栏的细条）：上下箭头图标
-        self._collapse_btn = _make_icon_button(card, "chevron_up", i18n.t("float.tip.collapse"))
+        self._collapse_btn = _make_icon_button(
+            card, "chevron_up", i18n.t("float.tip.collapse"), colors
+        )
+        self._icon_buttons["chevron"] = self._collapse_btn
         self._collapse_btn.clicked.connect(self._on_collapse_clicked)
 
         self._engine_combo = QComboBox(card)
@@ -557,8 +524,13 @@ class FloatWindow(QWidget):
         if index >= 0:
             self._engine_combo.setCurrentIndex(index)
         self._engine_combo.currentIndexChanged.connect(self._on_engine_changed)
+        # 引擎名较长（含自定义引擎）时不压缩，由 _ensure_min_width 负责加宽窗口
+        self._engine_combo.setSizePolicy(
+            QSizePolicy.Policy.Fixed, self._engine_combo.sizePolicy().verticalPolicy()
+        )
 
-        self._close_btn = _make_icon_button(card, "close", i18n.t("float.tip.close"))
+        self._close_btn = _make_icon_button(card, "close", i18n.t("float.tip.close"), colors)
+        self._icon_buttons["close"] = self._close_btn
         self._close_btn.clicked.connect(self._on_cancel)
 
         title_bar.addWidget(self._title_label)
@@ -695,11 +667,48 @@ class FloatWindow(QWidget):
         try:
             self._card_layout.invalidate()
             layout.activate()
+            self._ensure_min_width()
             target = self._desired_window_height()
             if self.height() != target:
                 self.resize(self.width(), target)
         finally:
             self._suppress_resize = False
+
+    def _min_window_width(self) -> int:
+        """标题栏完整显示（不截断徽标 / 引擎下拉框）所需的最小窗口宽度。
+
+        Returns:
+            最小宽度（像素），不小于 ``_MIN_WIDTH``。
+        """
+        if self._title_bar is None or self._card_layout is None:
+            return _MIN_WIDTH
+        self._title_bar.invalidate()
+        card = self._card_layout.contentsMargins()
+        width = self._title_bar.minimumSize().width() + card.left() + card.right()
+        root = self.layout()
+        if root is not None:
+            outer = root.contentsMargins()
+            width += outer.left() + outer.right()
+        return max(_MIN_WIDTH, int(width))
+
+    def _ensure_min_width(self) -> None:
+        """动态调整最小宽度：文案变长（如切到英文界面 / 更长的语言名）时自动加宽，变短时收回。"""
+        # 引擎下拉框按当前最长选项定宽（自定义引擎名可能很长）
+        self._engine_combo.setMinimumWidth(self._engine_combo.sizeHint().width())
+        self._title_bar.invalidate()
+        min_w = self._min_window_width()
+        width = self.width()
+        self.setMinimumWidth(min_w)
+        if width < min_w:
+            self._auto_width = min_w
+            self.resize(min_w, self.height())
+            self._auto_width = self.width()
+        elif self._auto_width and width <= self._auto_width:
+            # 文案变短（例如切回中文界面）：收回到「配置宽度 / 标题栏最小宽度」中的较大者
+            target = max(min_w, self._configured_width())
+            if target < width:
+                self._auto_width = 0
+                self.resize(target, self.height())
 
     def set_collapsed(self, collapsed: bool) -> None:
         """收起 / 展开浮窗。
@@ -719,7 +728,7 @@ class FloatWindow(QWidget):
                 self._body.hide()
             if self._footer is not None:
                 self._footer.hide()
-            self._collapse_btn.setIcon(_icon_for("chevron_down"))
+            self._refresh_icon("chevron", "chevron_down")
             self._collapse_btn.setToolTip(i18n.t("float.tip.expand"))
             self._apply_window_height()
             return
@@ -729,7 +738,7 @@ class FloatWindow(QWidget):
             self._body.show()
         if self._footer is not None:
             self._footer.show()
-        self._collapse_btn.setIcon(_icon_for("chevron_up"))
+        self._refresh_icon("chevron", "chevron_up")
         self._collapse_btn.setToolTip(i18n.t("float.tip.collapse"))
         if self._manual_height and self._expanded_body_h > 0:
             self._body_h = self._expanded_body_h
@@ -937,6 +946,40 @@ class FloatWindow(QWidget):
         """
         return self._inflight or self._debounce.isActive()
 
+    def _configured_theme(self) -> str:
+        """读取配置里的界面风格（未知值回退默认风格）。"""
+        ui_cfg = self._cfg.get("ui")
+        name = ui_cfg.get("theme", themes.DEFAULT_THEME) if isinstance(ui_cfg, dict) else themes.DEFAULT_THEME
+        return themes.normalize(name)
+
+    def apply_theme(self, name: Optional[str] = None) -> None:
+        """应用界面风格（样式表 + 矢量图标四态配色 + 状态栏颜色），立即重绘。
+
+        Args:
+            name: 风格名，见 :data:`themes.THEME_ORDER`；None 时读取当前配置。
+        """
+        self._theme = themes.normalize(name if name is not None else self._configured_theme())
+        self.setStyleSheet(themes.float_qss(self._theme))
+        self._refresh_icon("globe", "globe")
+        self._refresh_icon("pin", "pin")
+        self._refresh_icon("chevron", "chevron_down" if self._collapsed else "chevron_up")
+        self._refresh_icon("close", "close")
+        self._status.setStyleSheet(
+            "color: %s;" % themes.status_color(self._theme, self._status_error)
+        )
+        self.update()
+
+    def _refresh_icon(self, key: str, kind: str) -> None:
+        """按当前主题重新生成某个图标按钮的图标。
+
+        Args:
+            key: 图标按钮键（globe / pin / chevron / close）。
+            kind: 图标类型，见 :func:`_paint_icon`。
+        """
+        button = self._icon_buttons.get(key)
+        if button is not None:
+            button.setIcon(_icon_for(kind, themes.icon_colors(self._theme)))
+
     def set_engine(self, engine_key: str) -> None:
         """同步引擎下拉框到指定引擎（不触发翻译，由调用方决定是否重译）。
 
@@ -954,25 +997,33 @@ class FloatWindow(QWidget):
         """按 ``config["source_lang"]`` / ``config["target_lang"]`` 刷新语言徽标与占位文案。"""
         source_lang, target_lang = self._lang_pair()
         self._lang_badge.setText(engines.badge_label(source_lang, target_lang))
+        self._lang_badge.setMinimumWidth(self._lang_badge.sizeHint().width())
         self._refresh_placeholders()
         self._sync_lang_menu()
+        self._ensure_min_width()
 
     def _sync_lang_menu(self) -> None:
-        """同步「语言 ▾」菜单的勾选状态到当前翻译方向。"""
-        current = self._lang_pair()
-        for action in self._lang_actions:
-            data = action.data()
-            action.setChecked(tuple(data) == current if isinstance(data, (tuple, list)) else False)
+        """同步「语言 ▾」菜单的勾选状态到当前源语言 / 目标语言。"""
+        source_lang, target_lang = self._lang_pair()
+        for code, action in self._src_actions.items():
+            action.setChecked(code == source_lang)
+        for code, action in self._tgt_actions.items():
+            action.setChecked(code == target_lang)
 
     def _on_lang_action_triggered(self, action: Any) -> None:
-        """「语言 ▾」菜单项被点击：切换到所选方向。
+        """「语言 ▾」菜单项被点击：只改源语言或目标语言，另一侧保持不变。
 
         Args:
-            action: 被触发的 QAction，data() 为 ``(源语言, 目标语言)``。
+            action: 被触发的 QAction，data() 为语言代码。
         """
-        data = action.data()
-        if isinstance(data, (tuple, list)) and len(data) == 2:
-            self.set_language_pair(str(data[0]), str(data[1]))
+        code = str(action.data() or "")
+        if code not in engines.LANGUAGES:
+            return
+        source_lang, target_lang = self._lang_pair()
+        if action in self._src_actions.values():
+            self.set_language_pair(code, target_lang)
+        else:
+            self.set_language_pair(source_lang, code)
 
     def set_language_pair(self, source_lang: str, target_lang: str) -> None:
         """切换翻译方向：写回配置、刷新徽标 / 占位 / 菜单勾选，输入非空立即重译。
@@ -981,7 +1032,20 @@ class FloatWindow(QWidget):
             source_lang: 源语言代码，例如 ``en``。
             target_lang: 目标语言代码，例如 ``zh-CN``。
         """
-        if self._lang_pair() == (source_lang, target_lang):
+        old_source, old_target = self._lang_pair()
+        if source_lang not in engines.LANGUAGES:
+            source_lang = old_source
+        if target_lang not in engines.LANGUAGES:
+            target_lang = old_target
+        if source_lang == target_lang:
+            # 选到与另一侧相同的语言：自动对调，保证始终是一对有效方向
+            if source_lang == old_target:
+                source_lang, target_lang = old_target, old_source
+            elif source_lang == old_source:
+                source_lang, target_lang = old_target, old_source
+            else:
+                return
+        if (source_lang, target_lang) == (old_source, old_target):
             self.refresh_lang_badge()
             return
         self._cfg["source_lang"] = source_lang
@@ -1044,10 +1108,12 @@ class FloatWindow(QWidget):
         for index in range(self._engine_combo.count()):
             key = str(self._engine_combo.itemData(index) or "")
             self._engine_combo.setItemText(index, _engine_item_text(key))
-        for action in self._lang_actions:
-            data = action.data()
-            if isinstance(data, (tuple, list)) and len(data) == 2:
-                action.setText(engines.pair_label(str(data[0]), str(data[1])))
+        self._lang_src_menu.setTitle(i18n.t("menu.src_lang"))
+        self._lang_tgt_menu.setTitle(i18n.t("menu.tgt_lang"))
+        for code, action in self._src_actions.items():
+            action.setText(i18n.lang_name(code))
+        for code, action in self._tgt_actions.items():
+            action.setText(i18n.lang_name(code))
         self._preview.setPlaceholderText(i18n.t("float.placeholder.preview"))
         self.refresh_lang_badge()
         if not self._inflight and not self._translated_text:
@@ -1078,8 +1144,12 @@ class FloatWindow(QWidget):
             text: 状态文字。
             error: True 时用红色显示。
         """
+        if text == self._status_text and bool(error) == self._status_error:
+            return
+        self._status_text = text
+        self._status_error = bool(error)
         self._status.setText(text)
-        self._status.setStyleSheet("color: #DC2626;" if error else "color: #6B7280;")
+        self._status.setStyleSheet("color: %s;" % themes.status_color(self._theme, bool(error)))
 
     def _place_near_cursor(self) -> None:
         """把浮窗移动到鼠标附近，并 clamp 到屏幕可用区域内。"""
@@ -1187,8 +1257,9 @@ class FloatWindow(QWidget):
         Args:
             result: 翻译结果。
         """
-        self._translated_text = result.text
-        self._preview.setPlainText(result.text)
+        if result.text != self._translated_text:
+            self._translated_text = result.text
+            self._preview.setPlainText(result.text)
         self._set_status(
             "%s · %.1fs" % (result.engine_label, result.elapsed_ms / 1000.0)
         )

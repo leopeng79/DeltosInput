@@ -1,4 +1,4 @@
-# CC 输入法（边写边译 · 划词翻译 · 多引擎）v0.1.0
+# CC 输入法（边写边译 · 划词翻译 · 多引擎）v0.2.0
 
 一个 Windows 桌面小工具：**打中文的同时在右侧实时看到译文**，按 Enter 一键把译文上屏发送；
 **选中任意文本按快捷键，弹窗显示译文**。带托盘、共享右键菜单、多引擎自动回退。
@@ -130,13 +130,13 @@ C:\Python314\python.exe src\build_installer.py
 
 ### 1. 浮窗（默认热键 `F9`，单键）
 
-标题栏从左到右：`CC · 边写边译` → **可点击的语言方向徽标**（如 `中文 ⇄ English`，点击即交换源语言/目标语言）→ 🌐 **语言**（地球图标，点开列出全部 10 个方向，点选即切换，当前方向带勾）→ 右侧 **钉住**（图钉图标）/ **收起**（向上箭头）/ 引擎下拉框 / **关闭**（✕ 图标）。所有功能按钮都用矢量图标、不占文字，鼠标悬停才显示名称提示（tooltip）。
+标题栏从左到右：`CC · 边写边译` → **可点击的语言方向徽标**（如 `简体中文 ⇄ English`，点击即交换源语言/目标语言）→ 🌐 **语言**（地球图标，点开是「源语言 ▸ / 目标语言 ▸」两个子菜单，各列 14 种语言，当前项带勾）→ 右侧 **钉住**（图钉图标）/ **收起**（向上箭头）/ 引擎下拉框 / **关闭**（✕ 图标）。所有功能按钮都用矢量图标、不占文字，鼠标悬停才显示名称提示（tooltip）。
 
 | 按键 | 作用 |
 | --- | --- |
 | `F9` | 显示 / 隐藏浮窗（显示时出现在鼠标附近，清空上一次内容） |
-| 点击标题栏 `中文 ⇄ English` | 交换源语言 ↔ 目标语言（`⇄` 是双向箭头，鼠标悬停有高亮、手型光标），写回 `config.json` 并立即按新方向重译 |
-| 点击标题栏 🌐（地球图标） | 悬停提示「翻译语言（点击选择方向）」；点开列出全部翻译方向（`中文 → English` / `English → 中文` / `中文 → 日本語` / `日本語 → 中文` / `中文 → 韩语` / `韩语 → 中文` / `中文 → 马来语` / `马来语 → 中文` / `中文 → 菲律宾语` / `菲律宾语 → 中文`），当前方向带勾，点选即切换并重译 |
+| 点击标题栏 `简体中文 ⇄ English` | 交换源语言 ↔ 目标语言（`⇄` 是双向箭头，鼠标悬停有高亮、手型光标），写回 `config.json` 并立即按新方向重译 |
+| 点击标题栏 🌐（地球图标） | 悬停提示「翻译语言（选择源语言 / 目标语言）」；点开是「源语言 ▸」「目标语言 ▸」两个子菜单，各自列出全部 14 种语言（简体中文 / 繁體中文 / English / 日本語 / 韩语 / 马来语 / 菲律宾语 / 泰语 / 印尼语 / 越南语 / 法语 / 德语 / 西班牙语 / 葡萄牙语），当前项带勾；选到与另一侧相同的语言时两侧自动对调 |
 | 点击 ︿ / ﹀（收起 / 展开图标） | 悬停提示「收起为标题栏（不挡页面）」/「展开输入区」；点一下折叠成只剩标题栏的细条（高约 56px，不挡页面），再点还原 |
 | 点击 📌（图钉图标，可勾选） | 悬停提示「钉住（始终置顶）」；勾选 = 窗口**始终置顶**（钉在最前，图钉变蓝）；不勾选（默认）= 点到浏览器等窗口后 CC 自动退到后面，不挡页面；状态记入 `config.json` 的 `window.pinned` |
 | 拖动窗口**边框 / 四角** | 鼠标移到边缘会变成双向箭头，按住拖动即可自由调整宽高；宽度会记进 `config.json` 的 `window.width` |
@@ -150,8 +150,8 @@ C:\Python314\python.exe src\build_installer.py
 
 - 浮窗**无边框、不占任务栏**；拖动顶部标题栏可以移动窗口。
 - **默认只有两行输入的紧凑高度**（宽 640、高约 146px），不再一上来就占一大块屏幕；输入文字变多（自动换行或 `Shift+Enter` 换行）时窗口自动增高，删减文字自动回落，最多显示 8 行（再多就在输入框内滚动）。输入区高度与窗口高度实时联动，右侧预览区等高。
-- **翻译方向可一键反向**：徽标默认 `中文 ⇄ English`；点一下变成 `English ⇄ 中文`（此时输入框占位文案变成 `Type English here…`，输入英文右侧出中文）；再点一下切回。语言显示名统一用中文表达（`中文` / `English` / `日本語` / `韩语` / `马来语` / `菲律宾语`），方便在菜单里一眼选择。源语言是中文、目标语言不是英文时（如 `中文 ⇄ 日本語` / `中文 ⇄ 马来语` / `中文 ⇄ 菲律宾语` / `中文 ⇄ 韩语`）占位文案为「在这里输入中文，右侧实时显示译文…」；其他源语言（如 `马来语 ⇄ 中文`）为通用的「在这里输入文本，右侧实时显示译文…」。输入为空时点徽标只刷新徽标与状态「就绪」，不会发请求。
-- 标题栏右侧下拉框可切换引擎（自动 / 彩云小译 / MyMemory / Google / OpenAI 兼容），切换后立刻用新引擎重译当前内容，并写回 `config.json`。
+- **翻译方向可一键反向**：徽标默认 `简体中文 ⇄ English`；点一下变成 `English ⇄ 简体中文`（此时输入框占位文案变成 `Type English here — Chinese appears on the right…`，输入英文右侧出中文）；再点一下切回。14 种语言**任意两种互译**（14×13=182 个方向），语言显示名统一用中文表达（`简体中文` / `繁體中文` / `English` / `日本語` / `韩语` / `马来语` / `菲律宾语` / `泰语` / `印尼语` / `越南语` / `法语` / `德语` / `西班牙语` / `葡萄牙语`），方便在菜单里一眼选择。占位文案：`zh-CN → en` 为「在这里输入中文，右侧实时显示英文…」，`zh-CN → 其他` 为「在这里输入中文，右侧实时显示译文…」，`en → zh-CN` 为「在这里输入英文，右侧实时显示中文…」，其余方向为通用的「在这里输入文本，右侧实时显示译文…」。输入为空时点徽标只刷新徽标与状态「就绪」，不会发请求。
+- 标题栏右侧下拉框可切换引擎（自动 / 彩云小译 / MyMemory / Google / OpenAI 兼容，以及在 `custom_engines` 里配置的自定义引擎），切换后立刻用新引擎重译当前内容，并写回 `config.json`。
 - 中文输入法**组词过程中**按 Enter 不会误触发上屏（用 `inputMethodEvent` 记录的 preedit 文本判断组词态，不依赖 `QInputMethod.isVisible()`——Windows 上中文输入法常驻时它恒为 True）。
 - 状态栏右侧显示：`<实际命中的引擎> · <耗时>s`，失败时红色显示「翻译失败：<原因>」。
 - 上屏时会临时占用剪贴板，粘贴完成后自动还原你原来的剪贴板文本。
@@ -190,8 +190,10 @@ C:\Python314\python.exe src\build_installer.py
 | `打开边写边译浮窗（F9）` | 显示 / 隐藏浮窗，括号里是**实际生效**的热键 |
 | `划词翻译（F8）` | 立即执行一次划词翻译 |
 | `⇄ 交换源语言/目标语言` | 与点击浮窗语言徽标等价 |
-| `翻译引擎` ▸ | 互斥勾选：自动（智能回退）/ 彩云小译 / MyMemory / Google / OpenAI 兼容 |
-| `翻译语言` ▸ | 互斥勾选 **10 个方向（6 种语言）**：`中文 → English` / `English → 中文` / `中文 → 日本語` / `日本語 → 中文` / `中文 → 韩语` / `韩语 → 中文` / `中文 → 马来语` / `马来语 → 中文` / `中文 → 菲律宾语` / `菲律宾语 → 中文`；勾选 = 当前 `(source_lang, target_lang)`。子菜单末尾有一条分隔线 + 禁用项 `更多语言（后续版本支持）` |
+| `翻译引擎` ▸ | 互斥勾选：自动（智能回退）/ 彩云小译 / MyMemory / Google / OpenAI 兼容 / 已配置的自定义引擎 |
+| `翻译语言` ▸ | 「源语言 ▸」「目标语言 ▸」两个子菜单，各自互斥勾选 **14 种语言**（简体中文 / 繁體中文 / English / 日本語 / 韩语 / 马来语 / 菲律宾语 / 泰语 / 印尼语 / 越南语 / 法语 / 德语 / 西班牙语 / 葡萄牙语）；选到与另一侧相同的语言时两侧自动对调 |
+| `界面语言` ▸ | 互斥勾选 `跟随系统` / `简体中文` / `English` |
+| `界面风格` ▸ | 互斥勾选 `跟随系统` / `马卡龙` / `莫兰迪` / `赛博朋克` / `GTA6` / `像素`（默认跟随系统），立即生效并写回 `config.json` 的 `ui.theme` |
 | `自动发送（上屏后按回车）` | 可勾选；关闭后 Enter 只上屏不发送回车 |
 | `开机自启动（启动文件夹快捷方式）` | 可勾选；在 `%APPDATA%\Microsoft\Windows\Start Menu\Programs\Startup\` 创建 / 删除 `CC输入法.lnk`（**不写注册表**；绿色版目标 = `CC输入法.exe`，源码运行目标 = `pythonw.exe "main.py"`） |
 | `创建桌面快捷方式` | 立即在桌面创建指向当前程序的快捷方式：默认名 `CC输入法.lnk`、用程序自带图标；名称 / 图标可在 `config.json` 的 `shortcut` 段自定义（`name` / `icon`），成功后托盘气泡提示。只写 `.lnk` 文件，不写注册表 |
@@ -200,7 +202,7 @@ C:\Python314\python.exe src\build_installer.py
 | `关于 CC` | 带 logo 的关于框：版本、当前引擎、翻译方向、热键 |
 | `退出` | 停止热键线程并退出 |
 
-切换引擎 / 翻译语言 / 点击徽标交换方向，都会立刻写回 `config.json`、同步浮窗的下拉框、语言徽标与占位文案；浮窗可见且输入非空时**立即重译**。
+切换引擎 / 翻译语言 / 界面语言 / 界面风格 / 点击徽标交换方向，都会立刻写回 `config.json`、同步浮窗的下拉框、语言徽标、主题与占位文案；浮窗可见且输入非空时**立即重译**。
 
 ## 四、配置（`src/config.json`）
 
@@ -217,8 +219,10 @@ C:\Python314\python.exe src\build_installer.py
   "debounce_ms": 350,
   "popup_timeout_ms": 6000,
   "openai": {"base_url": "", "api_key": "", "model": ""},
+  "custom_engines": [],
   "window": {"width": 640, "pinned": false},
-  "shortcut": {"name": "CC输入法", "icon": ""}
+  "shortcut": {"name": "CC输入法", "icon": ""},
+  "ui": {"lang": "auto", "theme": "system"}
 }
 ```
 
@@ -227,18 +231,20 @@ C:\Python314\python.exe src\build_installer.py
 | `float_hotkey` | 浮窗热键，默认 `F9`（单键）；也可写 `F10`、`Ctrl+Alt+F9`、`Win+Shift+S` |
 | `select_hotkey` | 划词翻译热键，默认 `F8`（单键） |
 | `source_lang` | 浮窗的源语言，默认 `zh-CN`（与 `target_lang` 组成翻译方向，点徽标或菜单「⇄ 交换源语言/目标语言」可互换） |
-| `target_lang` | 浮窗的目标语言，默认 `en`；可选 `en` / `zh-CN` / `ja` / `ko` / `ms` / `fil` |
-| `engine` | `auto` / `caiyun` / `mymemory` / `google` / `openai` |
+| `target_lang` | 浮窗的目标语言，默认 `en`；可选 `zh-CN` / `zh-TW` / `en` / `ja` / `ko` / `ms` / `fil` / `th` / `id` / `vi` / `fr` / `de` / `es` / `pt` |
+| `engine` | `auto` / `caiyun` / `mymemory` / `google` / `openai`，或 `custom_engines` 中自定义引擎的 `key` |
 | `auto_send` | Enter 上屏后是否自动发送回车 |
 | `debounce_ms` | 输入防抖毫秒数 |
 | `popup_timeout_ms` | 划词弹窗自动关闭毫秒数 |
 | `openai.*` | OpenAI 兼容接口配置，三项都填齐才会启用 |
+| `custom_engines` | 自定义引擎列表（LibreTranslate / DeepL / OpenAI 兼容 / 通用 HTTP），见「五·补、自定义引擎」 |
 | `window.width` | 浮窗宽度，默认 `640`；用鼠标拖过边框后会自动更新为上次宽度 |
 | `window.pinned` | 是否钉住（始终置顶），默认 `false`；对应标题栏图钉按钮 |
 | （高度不落盘） | 浮窗高度始终按输入行数自动决定：最少 2 行、最多 8 行，见 `ui_float.FloatWindow._fit_body` |
 | `shortcut.name` | 桌面快捷方式名称（不含 `.lnk`），默认 `CC输入法`；菜单「创建桌面快捷方式」按它命名 |
 | `shortcut.icon` | 快捷方式图标文件（`.ico` / `.exe`），空 = 用程序自带图标（`assets/cc.ico`） |
 | `ui.lang` | 界面语言：`auto`（默认，跟随系统：中文系统 → 简体中文，其余 → English）/ `zh` / `en`；也可在右键菜单「界面语言」里实时切换 |
+| `ui.theme` | 界面风格：`system`（默认，跟随系统深浅色）/ `macaron`（马卡龙）/ `morandi`（莫兰迪）/ `cyberpunk`（赛博朋克）/ `gta6`（GTA6）/ `pixel`（像素）；也可在右键菜单「界面风格」里实时切换 |
 
 热键写法：修饰键 `Ctrl` / `Alt` / `Shift` / `Win`（顺序任意，用 `+` 连接），主键支持 `A~Z`、`0~9`、`F1~F24` 以及 `Space`、`Enter`、`Tab`、`Esc` 等。
 
@@ -246,49 +252,106 @@ C:\Python314\python.exe src\build_installer.py
 
 | key | 显示名 | 说明 |
 | --- | --- | --- |
-| `caiyun` | 彩云小译 | 默认首选，免注册 token，实测约 0.2~1.1s；**只支持 zh / en / ja / ko 互译**（ms / fil 会返回 `rc=-1 error_code=491000 Unsupported trans_type`，程序会自动跳过它） |
-| `mymemory` | MyMemory | 免费接口，单次请求按 450 字节（UTF-8）切块；**支持 ms / fil**（实测 `zh-CN\|ms`、`zh-CN\|fil`、`fil\|zh-CN` 可用） |
-| `google` | Google | 免费 gtx 接口，超时 6s；当前网络环境常超时，作为备选保留 |
-| `openai` | OpenAI 兼容 | 需在 `config.json` 配置 `base_url` / `api_key` / `model`，未配置时自动跳过 |
+| `caiyun` | 彩云小译 | 默认首选，免注册 token，实测约 0.2~1.1s；**只支持 `zh-CN` / `en` / `ja` / `ko` 四种语言互译**（其余语言或 `zh-TW` 会被能力路由跳过；直接指定它时返回本地化报错「彩云小译不支持 简体中文 → 繁體中文 方向」） |
+| `mymemory` | MyMemory | 免费接口，单次请求按 450 字节（UTF-8）切块；**支持全部 14 种语言的任意方向**（直接透传应用语言代码，如 `zh-CN\|th`、`pt\|zh-TW`） |
+| `google` | Google | 免费 gtx 接口，超时 6s；当前网络环境常超时，作为备选保留（新语言代码直接透传） |
+| `openai` | OpenAI 兼容 | 需在 `config.json` 配置 `base_url` / `api_key` / `model`，未配置时自动跳过；支持全部 14 种语言（提示词用英文语言名） |
+| `custom_engines` | 用户自定义 | LibreTranslate / DeepL / OpenAI 兼容 / 通用 HTTP，见下节 |
 
-`engine = auto` 时的尝试顺序：**彩云小译 → MyMemory → Google →（若已配置）OpenAI 兼容**，其中**不支持当前语言方向的引擎会被静默跳过**（不发请求、不计入失败）。
+`engine = auto` 时的尝试顺序：**彩云小译 → MyMemory → Google →（若已配置）OpenAI 兼容 →（已配置且可用的）自定义引擎**，其中**不支持当前语言方向的引擎会被静默跳过**（不发请求、不计入失败）。
 指定了某个引擎时，先试它，失败再按上面的顺序回退；状态栏/弹窗里显示的是**实际成功**的那个引擎。
 
-> **马来语 / 菲律宾语走 MyMemory**：彩云不支持 `ms` / `fil`，`中文 → Bahasa Melayu`、`中文 → Filipino`、`Filipino → 中文`、`Bahasa Melayu → 中文` 四个方向由 MyMemory 免费接口承担（实测 0.6~1.9s）。其中 **`Bahasa Melayu → 中文` 的免费记忆库质量不稳定**（部分句子会错译），属免费源限制；需要稳定质量请配置 OpenAI 兼容接口或改用其他引擎。
+> **新语言大多走 MyMemory**：彩云不支持 `zh-TW`、东南亚与欧洲语言，这些方向由 MyMemory 免费接口承担（实测 0.6~1.9s，双向可用）。其中部分语言对（如 `ms` / `fil` 与中文互译）的**免费记忆库质量不稳定**（个别句子会错译），属免费源限制；需要稳定质量请配置 OpenAI 兼容接口或自定义引擎（LibreTranslate / DeepL 等）。
 
-语言短码：`zh-CN→zh`、`en→en`、`ja→ja`、`ko→ko`、`ms→ms`、`fil→fil`；彩云用 `trans_type=zh2ja` 这类方向串，MyMemory 用 `langpair=zh-CN|ja`（马来语 `zh-CN|ms`、菲律宾语 `zh-CN|fil`），Google 用 `sl`/`tl`，OpenAI 用语言全名拼提示词。目标语言若不被某个引擎支持（例如彩云返回 `rc != 0`），会自动回退到下一个引擎。
+语言短码：应用层统一用 14 个代码 `zh-CN / zh-TW / en / ja / ko / ms / fil / th / id / vi / fr / de / es / pt`；彩云用 `trans_type=zh2ja` 这类方向串（`CaiyunEngine.CODE_MAP` 映射为 `zh/en/ja/ko`）；MyMemory 用 `langpair=zh-CN|ja`（直接透传应用代码）；Google 用 `sl`/`tl`（直接透传）；OpenAI 用 `engines.LANGUAGES` 里的英文语言名拼提示词；自定义引擎可另配 `lang_map` 覆盖代码（如 LibreTranslate 的 `zh-CN→zh`、`zh-TW→zt`、`fil→tl`）。
 
-### 如何新增语言（语言注册表）
+### 五·补、自定义引擎（`custom_engines`）
 
-所有语言都集中在 `engines.py` 顶部的三张表里，界面（徽标、菜单、占位文案）与四个引擎都自动适配，**不需要改 UI 代码**：
+用户可以在 `config.json` 里添加任意多个自定义引擎（无需改代码），启动时由 `engines.configure_custom_engines(specs)` 注册，出现在引擎下拉框与右键菜单里，并参与 `auto` 回退。
+
+```json
+"custom_engines": [
+  {
+    "key": "libre",
+    "name": "LibreTranslate",
+    "type": "libretranslate",
+    "url": "http://127.0.0.1:5000",
+    "api_key": ""
+  },
+  {
+    "key": "deepl",
+    "name": "DeepL",
+    "type": "deepl",
+    "api_key": "xxxxxxxx:fx"
+  },
+  {
+    "key": "ollama",
+    "name": "Ollama Qwen",
+    "type": "openai",
+    "url": "http://127.0.0.1:11434/v1/chat/completions",
+    "model": "qwen2.5:7b"
+  },
+  {
+    "key": "myapi",
+    "name": "My API",
+    "type": "generic",
+    "url": "https://example.com/translate?q={text}&from={src}&to={tgt}",
+    "method": "GET",
+    "response_path": "data.translation",
+    "lang_map": {"zh-CN": "zh"}
+  }
+]
+```
+
+| 字段 | 说明 |
+| --- | --- |
+| `key` | 唯一标识，小写字母开头、仅 `a-z0-9_`，长度 2~32；不能与内置引擎（`caiyun` / `mymemory` / `google` / `openai`）重名；非法项被忽略并告警 |
+| `name` | 下拉框与菜单里的显示名（可省，缺省用 `key`） |
+| `type` | `libretranslate` / `deepl` / `openai` / `generic` |
+| `url` | 接口地址（`deepl` 可省，按 `api_key` 的 `:fx` 后缀自动选 `api-free.deepl.com` 或 `api.deepl.com`；`openai` 需 `url` + `model`；其余需 `url`） |
+| `api_key` | 可选；`deepl` 放进 `DeepL-Auth-Key` 请求头，`libretranslate` 放进请求体 `api_key`，`openai` 放进 `Authorization: Bearer`，`generic` 可填在 URL 模板 `{api_key}` 占位符里 |
+| `model` | 仅 `openai` 类型使用 |
+| `method` | 仅 `generic` 类型：`GET`（默认，`params`）或 `POST`（`json`） |
+| `body` | 仅 `generic` 类型：请求体模板，可含 `{text}` / `{src}` / `{tgt}` / `{api_key}` |
+| `response_path` | 响应取值路径（点分，列表用数字下标，如 `data.translations.0.translatedText`）；省略时依次尝试 `translatedText` / `translation` |
+| `lang_map` | 可选：把应用语言代码映射成该引擎要求的代码 |
+| `timeout` | 单次请求超时秒数，默认 8，最大 60 |
+
+- `deepl` 类型仅支持 DeepL 覆盖的语言（`ms` / `fil` 会跳过），其余类型默认支持任意方向。
+- 请求异常统一包装为 `EngineError`，错误文案走 `i18n` 的 `engine.custom.*`，`auto` 模式下自动回退到下一个引擎。
+- 自定义引擎的 `api_key` 明文存在 `config.json` 里，请不要把含密钥的配置分享到公开仓库。
+
+### 如何新增内置语言（语言注册表）
+
+所有语言都集中在 `engines.py` 顶部的 `LANGUAGES` 表里，界面（徽标、双子菜单、占位文案）与所有引擎都自动适配，**不需要改 UI 代码**：
 
 | 常量 | 作用 |
 | --- | --- |
-| `LANGUAGES: Dict[str, str]` | 语言注册表：`语言代码 -> 显示名`（`LANG_NAMES` 就是它，`LANG_NAME` 是兼容别名） |
-| `LANG_CODE: Dict[str, str]` | 语言代码 -> 引擎层短码（彩云 `trans_type`、Google `sl/tl` 用） |
-| `LANG_PAIRS: List[Tuple[str, str]]` | 菜单「翻译语言 ▸」的可选方向 `(源语言, 目标语言)` |
+| `engines.LANGUAGES: Dict[str, str]` | 语言注册表：`语言代码 -> 英文名`（用于 OpenAI 提示词与任意方向组合） |
+| `i18n._LANG_NAMES` | 语言代码 -> 中/英显示名（界面展示用） |
 
-新增一种语言（以法语 `fr` 为例）只需三步：
+新增一种语言（以 `nl` 荷兰语为例）只需两步：
 
 ```python
 # engines.py
-LANGUAGES["fr"] = "Français"                       # 1. 显示名
-LANG_CODE["fr"] = "fr"                             # 2. 引擎短码（彩云/Google 用）
-LANG_PAIRS += [("zh-CN", "fr"), ("fr", "zh-CN")]   # 3. 菜单里出现的方向
+LANGUAGES["nl"] = "Dutch"          # 1. 注册语言（自动参与全部任意方向互译）
+# i18n.py
+_LANG_NAMES["zh"]["nl"] = "荷兰语"
+_LANG_NAMES["en"]["nl"] = "Dutch"
 ```
 
-- 彩云：`trans_type` 自动拼成 `zh2fr` / `fr2zh`；MyMemory：`langpair` 自动拼成 `zh-CN|fr`；Google：`sl`/`tl` 自动取 `LANG_CODE`；OpenAI 提示词自动取 `LANG_NAMES` 里的名字。
-- **若新语言彩云不支持**（如 `ms` / `fil`）：同样只需在 `LANGUAGES` / `LANG_CODE` / `LANG_PAIRS` 各加条目——`CaiyunEngine.supports(src, tgt)` 只认 zh/en/ja/ko，`translate_with_fallback()` 的**引擎能力路由**会自动跳过彩云、直接走 MyMemory（不发无效请求、也不把彩云算作失败）；若某个新语言所有引擎都不支持，则抛 `AllEnginesFailed("没有支持 <源语言> → <目标语言> 的可用引擎")`。
+- 菜单是「源语言 / 目标语言」各列全部语言（自动生成 14×13 个方向），无需维护方向列表。
+- 彩云：`CaiyunEngine.CODE_MAP` 只含 `zh-CN` / `en` / `ja` / `ko` 四个代码，新语言不在 `supports` 内时 `translate_with_fallback()` 的**引擎能力路由**会自动跳过它、直接走 MyMemory（不发无效请求、也不把彩云算作失败）；若所有引擎都不支持，则抛 `AllEnginesFailed("没有支持 <源语言> → <目标语言> 的可用引擎")`。
+- MyMemory / Google 直接透传语言代码（若某代码对方不认，会走失败回退）；OpenAI 取 `LANGUAGES` 里的英文名。
 - 浮窗徽标/菜单文案由 `engines.badge_label(src, tgt)` / `engines.pair_label(src, tgt)` 生成，新语言自动生效。
-- 若某引擎支持但调用失败（返回错误码 / 超时），`auto` 模式会自动回退到下一个引擎；都不支持则状态栏/弹窗如实报错。
-- 也可以直接在 `config.json` 里手写 `"source_lang": "fr", "target_lang": "zh-CN"`（菜单里没有的方向同样可用）。
+- 也可以直接在 `config.json` 里手写 `"source_lang": "fr", "target_lang": "zh-CN"`（任意已注册方向均可用）。
 
 引擎能力接口（`engines.BaseEngine`）：
 
 | 方法 | 默认 | 说明 |
 | --- | --- | --- |
-| `available()` | `True` | 引擎当前是否可用（如 OpenAI 兼容未配置时为 `False`） |
-| `supports(src, tgt)` | `True` | 是否支持该语言方向；`CaiyunEngine` 覆盖为「两端都在 `{zh-CN, en, ja, ko}` 内」 |
+| `available()` | `True` | 引擎当前是否可用（如 OpenAI 兼容未配置时为 `False`，自定义引擎缺 `url`/`model` 时为 `False`） |
+| `supports(src, tgt)` | `True` | 是否支持该语言方向；`CaiyunEngine` 覆盖为「两端都在 `{zh-CN, en, ja, ko}` 内且不相同」，`CustomEngine` 的 `deepl` 类型按 DeepL 语言表判断 |
 
 其他特性：
 
@@ -307,19 +370,22 @@ src/
   config.py         默认配置 + config.json 读写（纯 Python；frozen 时配置文件在 exe 同目录）
   hotkey.py         ctypes 全局热键消息循环线程（纯 Python）
   win_input.py      剪贴板 / SendInput / 前台窗口 / 光标位置（纯 Python）
-  engines.py        翻译引擎层：四个引擎 + 注册表 + 回退 + 缓存 + 分句 + 语言表（纯 Python）
+  engines.py        翻译引擎层：内置引擎 + 自定义引擎 + 语言注册表(14 语言) + 回退 + 缓存 + 分句（纯 Python）
+  themes.py         界面风格：6 套主题调色板 + QSS 模板（带 lru_cache）+ 图标四态配色
   ui_float.py       F9 浮窗（PySide6）
   ui_popup.py       划词弹窗（PySide6）
   build_green.py    构建绿色版：PyInstaller onedir → ../dist/CC输入法/
   installer.py      绿色安装器（Tkinter 向导 + 静默模式，不写注册表）
   build_installer.py 构建安装版：PyInstaller onefile（内嵌绿色版 payload）→ ../dist/CC输入法-安装版.exe
-  assets/           产品图标：cc.ico / cc_256.png / cc_logo.png / cc_64.png / cc_32.png
-  tests/            QA 测试（pytest）
+  assets/           产品图标：cc.ico / cc_256.png / cc_logo.png / cc_64.png / cc_32.png（专业版蓝色渐变双 C 图标）
+  tests/            QA 测试（pytest）：核心/引擎/界面/国际化/主题/自定义引擎
   requirements.txt  依赖
   config.json       运行时配置（首次运行生成）
   start.bat          双击启动
   create_shortcut.py  在桌面生成 CC输入法.lnk（源码运行方式用）
 ```
+
+Logo 矢量源文件在发布仓库的 `docs/images/`：`logo.svg`（浅色底）、`logo-dark.svg`（深色底，README 用 `<picture>` 自动切换）、`icon.svg`（应用图标）；位图由 `GitHub发布/make_logo.py`（Pillow 3× 超采样）生成并写入 `assets/`。
 
 构建产物（在项目根，不在 `src/` 里）：
 
@@ -343,7 +409,8 @@ src/
 - **防重入**：划词流程用 `_select_busy` 防止上一次取词翻译未结束时重复触发。
 - **只查一次缓存**：命中缓存不进线程池。
 - **轻量导入**：只 import 用到的 Qt 符号；`config / hotkey / win_input / engines / autostart` 纯 Python 模块不依赖 PySide6。
-- **单份常量**：引擎显示名统一来自 `engines.ENGINE_LABELS`，语言名/短码来自 `engines.LANG_NAMES` / `engines.LANG_CODE`，HTTP 调用/超时/异常包装统一走 `engines._http_json()`，剪贴板重试参数统一为 `win_input._CLIPBOARD_RETRIES / _CLIPBOARD_RETRY_DELAY`。
+- **单份常量**：引擎显示名统一来自 `engines.ENGINE_LABELS`，语言注册表来自 `engines.LANGUAGES`（显示名来自 `i18n._LANG_NAMES`），主题调色板来自 `themes.THEMES`，HTTP 调用/超时/异常包装统一走 `engines._http_json()`，剪贴板重试参数统一为 `win_input._CLIPBOARD_RETRIES / _CLIPBOARD_RETRY_DELAY`。
+- **缓存重绘**：工具栏矢量图标 `_icon_for(kind, colors)` 带 `lru_cache(maxsize=64)`，主题 QSS `themes.float_qss/popup_qss` 带 `lru_cache`（切换主题只换样式表与 4 个按钮图标，不重建窗口）；状态栏文案/错误态未变不重复重绘，译文未变不重复 `setPlainText`。
 - 托盘图标、菜单只在启动时构建一次；所有路径基于 `__file__`。
 
 实测（本机 Windows 11 / Python 3.13，`pythonw.exe main.py` 后台运行）：
@@ -363,7 +430,7 @@ src/
 2. 依赖「模拟 Ctrl+C / Ctrl+V」，在以管理员身份运行的窗口（如任务管理器、部分游戏）中可能因 UIPI 权限隔离而失效——请让本程序与目标程序权限一致。
 3. 部分应用（浏览器地址栏、终端、部分 Electron 应用）对模拟粘贴/回车响应略有差异。
 4. Google gtx 接口在当前网络环境下超时（已自动回退，不影响使用）。
-5. 彩云/MyMemory 为公共免费端点，可能限流或变更：彩云免费 token 短时限流（约 1 分钟），此时 `auto` 模式会自动回退 MyMemory；MyMemory 对短句质量不稳定。**马来语 / 菲律宾语只有 MyMemory 支持（彩云不支持 ms / fil），其中 `Bahasa Melayu → 中文` 的免费记忆库质量不稳定，部分句子会错译**。需要稳定质量请配置 OpenAI 兼容接口。
+5. 彩云/MyMemory 为公共免费端点，可能限流或变更：彩云免费 token 短时限流（约 1 分钟），此时 `auto` 模式会自动回退 MyMemory；MyMemory 对短句质量不稳定。**除 `zh-CN/en/ja/ko` 之外的 10 种语言（含 `zh-TW`、泰语、印尼语、越南语、法语、德语、西班牙语、葡萄牙语、马来语、菲律宾语）只有 MyMemory 等免费源或自定义引擎支持（彩云不支持），其中部分语言对的免费记忆库质量不稳定，个别句子会错译**。需要稳定质量请配置 OpenAI 兼容接口或自定义引擎（LibreTranslate / DeepL）。
 6. 极少数情况下剪贴板被其他程序长时间占用，会导致本次粘贴失败（不影响程序运行）。
 7. 「开机自启动」是在当前用户的「启动」文件夹里创建 / 删除 `CC输入法.lnk` 快捷方式（**不写注册表**，不需要管理员权限）；若启动文件夹不可写会弹窗提示并自动取消勾选。
 8. 桌面快捷方式 `CC输入法.lnk` 里写的是**生成时那台机器**的 `pythonw.exe` 绝对路径与代码目录绝对路径：换机器或换了 Python 版本后，请重新执行一次 `python create_shortcut.py`（需 `pip install pylnk3`）。绿色版 / 安装版没有这个问题——它们的快捷方式指向安装目录里的 `CC输入法.exe`。

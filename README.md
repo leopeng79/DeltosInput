@@ -1,14 +1,17 @@
 <div align="center">
 
-<img src="docs/images/logo.png" alt="CC Input logo" width="88" />
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/logo-dark.svg" />
+  <img src="docs/images/logo.svg" alt="CC Input logo" width="120" />
+</picture>
 
 # CC Input
 
-**Type in Chinese. See the English instantly. Press Enter to paste it.**
+**Type in one language. See another instantly. Press Enter to paste it.**
 
-A lightweight, portable Windows input companion that shows a live translation beside what you type — and translates any selected text with a single hotkey.
+A lightweight, portable Windows input companion that shows a live translation beside what you type — and translates any selected text with a single hotkey. 14 languages, any-to-any direction, six interface styles, pluggable translation engines.
 
-[简体中文](README.zh-CN.md) · [Features](#features) · [Quick start](#quick-start) · [Usage](#usage) · [Configuration](#configuration) · [Build from source](#build-from-source)
+[简体中文](README.zh-CN.md) · [Features](#features) · [Quick start](#quick-start) · [Usage](#usage) · [Engines](#translation-engines) · [Custom engines](#custom-engines) · [Configuration](#configuration) · [Build from source](#build-from-source) · [Changelog](CHANGELOG.md)
 
 ![Platform](https://img.shields.io/badge/platform-Windows%2010%20%7C%2011-2563EB)
 ![Python](https://img.shields.io/badge/python-3.13%2B-3776AB?logo=python&logoColor=white)
@@ -41,8 +44,9 @@ switch back. CC Input keeps the translation **next to your cursor**:
 | **Live side-by-side translation** | Type in the floating window; the translation updates as you pause typing. |
 | **One-key paste** | `Enter` pastes the translation and sends; `Ctrl+Enter` pastes only. |
 | **Selection translation** | Select text in any app and press `F8`; a popup appears near the cursor and auto-closes. |
-| **Six languages, ten directions** | 中文, English, 日本語, 한국어, Bahasa Melayu, Filipino — with Chinese as the hub. |
-| **Multi-engine fallback** | Caiyun → MyMemory → Google automatically; optional OpenAI-compatible engine. |
+| **14 languages, any direction** | 简体中文, 繁體中文, English, 日本語, 한국어, Bahasa Melayu, Filipino, ไทย, Bahasa Indonesia, Tiếng Việt, Français, Deutsch, Español, Português — pick any source and target (182 directions). |
+| **Multi-engine fallback** | Caiyun → MyMemory → Google automatically; optional OpenAI-compatible engine; add your own engines (LibreTranslate, DeepL, Ollama, any HTTP API). |
+| **Six interface styles** | System default, Macaron, Morandi, Cyberpunk, GTA6 sunset, Pixel — switch live from the tray menu. |
 | **Bilingual UI** | 简体中文 / English, follows the system language, switchable live from the tray menu. |
 | **Unobtrusive window** | Auto height (2–8 lines), collapse to title bar, pin on top (off by default), drag borders/corners to resize. |
 | **Icon-only title bar** | Globe (language menu), pin, collapse/expand, close — hover for tooltips. |
@@ -58,7 +62,7 @@ switch back. CC Input keeps the translation **next to your cursor**:
 
 | Platform | Status | Notes |
 | --- | --- | --- |
-| Windows 10 / 11 (x64) | Supported | Prebuilt portable zip and installer on the [Releases](../../releases) page; run from source with Python 3.13+. |
+| Windows 10 / 11 (x64) | Supported | Prebuilt portable zip and installer on the [Releases](https://github.com/leopeng79/cc-input/releases) page; run from source with Python 3.13+. |
 | macOS | Not supported yet | No macOS build. The input layer (`win_input.py`, `hotkey.py`, `autostart.py`, `shortcut.py`, `installer.py`) is Windows-specific — Win32 clipboard, `SendInput`, `RegisterHotKey`, `.lnk` shortcuts, `.bat` uninstaller — so a macOS port needs a new backend (NSPasteboard / CGEventTap with Accessibility permission, LaunchAgents, a signed and notarized `.app`). On the roadmap. |
 | Linux | Not supported | Depends on the same Windows-specific input layer; no plan yet. |
 
@@ -66,12 +70,12 @@ switch back. CC Input keeps the translation **next to your cursor**:
 
 ### Option A — Download a build
 
-Grab the latest release from the [Releases](../../releases) page:
+Grab the latest release from the [Releases](https://github.com/leopeng79/cc-input/releases) page:
 
 | Package | Description |
 | --- | --- |
-| `CC-Input-v0.1.0-win64-portable.zip` | Portable folder — unzip anywhere and run `CC输入法.exe`. Nothing else to install. |
-| `CC-Input-Setup-v0.1.0.exe` | Single-file installer wizard (still portable: no registry entries). Supports silent install / uninstall. |
+| `CC-Input-v0.2.0-win64-portable.zip` | Portable folder — unzip anywhere and run `CC输入法.exe`. Nothing else to install. |
+| `CC-Input-Setup-v0.2.0.exe` | Single-file installer wizard (still portable: no registry entries). Supports silent install / uninstall. |
 
 > Windows 10 / 11 (64-bit). Translation requires an internet connection.
 
@@ -99,27 +103,93 @@ Requires Python 3.13+ with PySide6 (Qt 6), `requests`, `pywin32` and `pylnk3` (s
 
 **Floating window tips**
 
-- Click the **`中文 ⇄ English`** badge to swap the translation direction.
-- Click the **globe** icon in the title bar to pick any of the 10 language directions.
+- Click the language badge (e.g. **`Chinese (Simplified) ⇄ English`**) to swap the translation direction.
+- Click the **globe** icon in the title bar to pick the **source** and **target** language from 14 languages (any-to-any, 182 directions).
 - **Pin** keeps the window always on top; unpinned (default), it steps behind your browser when
   you click away. **Collapse** shrinks it to the title bar. Drag any border or corner to resize.
 - The window grows as you type more lines and shrinks back when you delete (2–8 lines visible).
 
 **Tray menu** (right-click the tray icon): open window, translate selection, swap languages,
-translation engine, translation language, auto-send, launch at startup, create desktop shortcut,
-help, open `config.json`, about, **interface language**, quit.
+translation engine, translation language (source / target), auto-send, launch at startup, create
+desktop shortcut, help, open `config.json`, about, **interface language**, **interface style**, quit.
 
 ## Translation engines
 
 | Key | Engine | Notes |
 | --- | --- | --- |
 | `caiyun` | Caiyun (彩云小译) | Default. Free, fast, no sign-up. Chinese / English / Japanese / Korean only. Short rate-limit windows fall back automatically. |
-| `mymemory` | MyMemory | Free. Supports all six languages, including Malay and Filipino. |
+| `mymemory` | MyMemory | Free. Supports all 14 languages. |
 | `google` | Google (free gtx endpoint) | Free, but may be slow or unreachable depending on your network. Optional. |
 | `openai` | OpenAI-compatible | Bring your own endpoint: fill `openai.base_url`, `api_key`, `model` in `config.json`. |
+| *custom* | Your own engines | Added in `config.json` → `custom_engines` (see below). |
 
 `engine: "auto"` tries the engines in the order above and silently moves to the next one when an
-engine fails or does not support the chosen language pair.
+engine fails or does not support the chosen language pair (for example Caiyun only handles
+Chinese / English / Japanese / Korean, so Thai or French goes straight to MyMemory).
+
+## Custom engines
+
+You can plug in open-source or third-party engines without touching the code — add entries to
+`custom_engines` in `config.json` and restart CC Input. Each entry has a unique `key` (lowercase
+letters, digits, underscores), a display `name`, a `type`, and type-specific fields. Invalid or
+duplicate entries are ignored; built-in engines cannot be overridden. Registered engines appear in
+the engine menu and at the end of the `auto` fallback chain.
+
+| `type` | What it talks to | Required fields |
+| --- | --- | --- |
+| `libretranslate` | [LibreTranslate](https://github.com/LibreTranslate/LibreTranslate) (self-hosted or public, open source) | `url` (e.g. `http://localhost:5000`), optional `api_key` |
+| `deepl` | DeepL API (Free / Pro) | `api_key`; optional `url` (auto-selected from the `:fx` suffix) |
+| `openai` | Any OpenAI-compatible `/chat/completions` endpoint: Ollama, LM Studio, vLLM, DeepSeek, OpenRouter… | `url`, `model`; optional `api_key` (not needed for local servers) |
+| `generic` | Any HTTP JSON API | `url`, `method` (`GET`/`POST`), optional `headers`, `body`, `response_path`, `lang_map` |
+
+```json
+{
+  "custom_engines": [
+    {
+      "key": "libretranslate",
+      "name": "LibreTranslate (local)",
+      "type": "libretranslate",
+      "url": "http://localhost:5000"
+    },
+    {
+      "key": "ollama",
+      "name": "Ollama · Qwen2.5",
+      "type": "openai",
+      "url": "http://localhost:11434/v1",
+      "model": "qwen2.5:7b"
+    },
+    {
+      "key": "deepl",
+      "name": "DeepL",
+      "type": "deepl",
+      "api_key": "xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx:fx"
+    },
+    {
+      "key": "myapi",
+      "name": "My Translation API",
+      "type": "generic",
+      "method": "POST",
+      "url": "https://api.example.com/translate",
+      "headers": { "Authorization": "Bearer {api_key}" },
+      "body": { "q": "{text}", "source": "{src}", "target": "{tgt}" },
+      "response_path": "data.translations.0.text",
+      "api_key": "sk-xxx",
+      "lang_map": { "zh-CN": "zh-CN", "zh-TW": "zh-TW" },
+      "timeout": 8
+    }
+  ]
+}
+```
+
+- **Templates** (`generic`, and `url`/`headers`/`body` of any type): `{text}`, `{src}`, `{tgt}`,
+  `{api_key}` are replaced at request time. `response_path` is a dot path into the JSON response
+  (`translations.0.text`); when omitted, `translatedText` / `translation` are tried.
+- **Language codes**: `libretranslate` maps `zh-CN → zh`, `zh-TW → zt`, `fil → tl`; `deepl` maps to
+  `ZH-HANS` / `ZH-HANT` / `PT-BR` / `EN-US` … and is skipped automatically for Malay and Filipino.
+  Use `lang_map` to override any code for a custom engine.
+- **Timeouts**: optional `timeout` (seconds, default 8, max 60).
+- **Security note**: `api_key` is stored in plain text in `config.json` — keep the file private and
+  never commit your own `config.json` with keys.
 
 ## Configuration
 
@@ -139,15 +209,16 @@ with defaults on first run:
   "openai": { "base_url": "", "api_key": "", "model": "" },
   "window": { "width": 640, "pinned": false },
   "shortcut": { "name": "CC输入法", "icon": "" },
-  "ui": { "lang": "auto" }
+  "ui": { "lang": "auto", "theme": "system" },
+  "custom_engines": []
 }
 ```
 
 | Key | Description |
 | --- | --- |
 | `float_hotkey` / `select_hotkey` | Global hotkeys for the floating window / selection translation. Default `F9` / `F8`; combos such as `Ctrl+Alt+F9` are supported. |
-| `source_lang` / `target_lang` | Translation direction: `zh-CN`, `en`, `ja`, `ko`, `ms`, `fil`. |
-| `engine` | `auto` / `caiyun` / `mymemory` / `google` / `openai`. |
+| `source_lang` / `target_lang` | Translation direction: `zh-CN`, `zh-TW`, `en`, `ja`, `ko`, `ms`, `fil`, `th`, `id`, `vi`, `fr`, `de`, `es`, `pt` (any two different languages). |
+| `engine` | `auto` / `caiyun` / `mymemory` / `google` / `openai` / any `custom_engines` key. |
 | `auto_send` | Send Enter after pasting the translation. |
 | `debounce_ms` | Pause before translating while typing. |
 | `popup_timeout_ms` | Auto-close delay of the selection popup. |
@@ -155,6 +226,38 @@ with defaults on first run:
 | `window.width` / `window.pinned` | Last window width and whether the window is pinned on top. |
 | `shortcut.name` / `shortcut.icon` | Name (without `.lnk`) and icon file for the desktop shortcut created from the menu. |
 | `ui.lang` | Interface language: `auto` (follow system) / `zh` / `en`. |
+| `ui.theme` | Interface style: `system` (default) / `macaron` / `morandi` / `cyberpunk` / `gta6` / `pixel`. |
+| `custom_engines` | List of user-defined engines (see [Custom engines](#custom-engines)). |
+
+## Interface styles
+
+Pick a style from the tray menu → **Interface Style**, or set `ui.theme` in `config.json`. The
+choice applies instantly to both the floating window and the selection popup and is remembered.
+
+![Six interface styles: system, macaron, morandi, cyberpunk, GTA6, pixel](docs/images/themes.png)
+
+| Style | Look |
+| --- | --- |
+| `system` | Clean light card (default) — blue accent, soft gray borders. |
+| `macaron` | Cream-pink card, raspberry accent, generous 16 px radius. |
+| `morandi` | Warm greige card, sage accent, muted and calm. |
+| `cyberpunk` | Deep-space navy, neon-cyan border, hot-pink badge. |
+| `gta6` | Sunset gradient card (pink → orange → violet), cream input fields, amber accent. |
+| `pixel` | 8-bit navy card, hard 2 px borders, square corners, NES palette, monospace font. |
+
+## Updating
+
+1. Download the newer portable zip or installer from [Releases](https://github.com/leopeng79/cc-input/releases).
+2. Portable: unzip over the old folder (or into a new one) and **keep your `config.json`** — all
+   settings, custom engines and themes live there. Installer: run it over the existing install; the
+   existing `config.json` is preserved.
+3. See [CHANGELOG.md](CHANGELOG.md) for what changed in each version.
+
+## Roadmap
+
+- macOS / Linux support (needs a new input backend; see [Platform support](#platform-support)).
+- GUI for managing custom engines (today: `config.json`).
+- More interface styles and community themes.
 
 ## Build from source
 
@@ -221,6 +324,12 @@ cc-input/
   Windows UIPI; run CC Input at the same privilege level if you need this.
 - **Shortcut name** — the default shortcut and executable names use the Chinese product name
   (`CC输入法`); both are customizable (`shortcut.name`, `--shortcut-name`).
+
+## Changelog & versioning
+
+Releases follow [Semantic Versioning](https://semver.org/) and every version is documented in
+[CHANGELOG.md](CHANGELOG.md) (Keep a Changelog format). GitHub [Releases](https://github.com/leopeng79/cc-input/releases) carry the
+matching release notes and downloadable builds.
 
 ## Contributing
 

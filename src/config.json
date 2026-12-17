@@ -12,6 +12,7 @@
     "api_key": "",
     "model": ""
   },
+  "custom_engines": [],
   "window": {
     "width": 640,
     "pinned": false
@@ -21,6 +22,7 @@
     "icon": ""
   },
   "ui": {
-    "lang": "auto"
+    "lang": "auto",
+    "theme": "system"
   }
 }

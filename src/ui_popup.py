@@ -21,33 +21,13 @@ from PySide6.QtWidgets import (
 )
 
 import i18n
+import themes
 import win_input
 
 _POPUP_WIDTH = 420
 _BODY_MAX_HEIGHT = 200
 _ORIGINAL_MAX_CHARS = 60
 
-_STYLE = """
-QFrame#popupCard {
-    background: #FFFFFF;
-    border: 1px solid #E5E7EB;
-    border-radius: 12px;
-}
-QLabel#srcLabel {
-    color: #6B7280;
-    font-size: 12px;
-}
-QLabel#footerLabel {
-    color: #9CA3AF;
-    font-size: 11px;
-}
-QTextBrowser#bodyText {
-    background: transparent;
-    border: none;
-    color: #111827;
-    font-size: 17px;
-}
-"""
 
 _GWL_EXSTYLE = -20
 _WS_EX_NOACTIVATE = 0x08000000
@@ -64,6 +44,8 @@ class PopupWindow(QWidget):
     def __init__(self, cfg: Dict[str, Any], parent: Optional[QWidget] = None) -> None:
         super().__init__(parent)
         self._cfg: Dict[str, Any] = cfg
+        self._theme: str = themes.DEFAULT_THEME
+        self._is_error: bool = False
 
         self._timer = QTimer(self)
         self._timer.setSingleShot(True)
@@ -71,7 +53,7 @@ class PopupWindow(QWidget):
 
         self._init_window()
         self._build_ui()
-        self.setStyleSheet(_STYLE)
+        self.apply_theme()
 
     # -- 构建 -------------------------------------------------------------
     def _init_window(self) -> None:
@@ -152,16 +134,8 @@ class PopupWindow(QWidget):
             self._src_label.hide()
 
         self._body.setPlainText(body or "")
-        if is_error:
-            self._body.setStyleSheet(
-                "QTextBrowser#bodyText { background: transparent; border: none;"
-                " color: #DC2626; font-size: 14px; }"
-            )
-        else:
-            self._body.setStyleSheet(
-                "QTextBrowser#bodyText { background: transparent; border: none;"
-                " color: #111827; font-size: 17px; }"
-            )
+        self._is_error = bool(is_error)
+        self._style_body()
         self._footer.setText(footer or "")
 
         self.adjustSize()
@@ -170,6 +144,29 @@ class PopupWindow(QWidget):
         self.raise_()
         self._apply_noactivate()
         self._timer.start(max(800, int(timeout_ms)))
+
+    def apply_theme(self, name: Optional[str] = None) -> None:
+        """应用界面风格（样式表 + 正文颜色），与浮窗保持一致。
+
+        Args:
+            name: 风格名，见 :data:`themes.THEME_ORDER`；None 时读取当前配置。
+        """
+        if name is None:
+            ui_cfg = self._cfg.get("ui")
+            name = ui_cfg.get("theme", themes.DEFAULT_THEME) if isinstance(ui_cfg, dict) else themes.DEFAULT_THEME
+        self._theme = themes.normalize(name)
+        self.setStyleSheet(themes.popup_qss(self._theme))
+        self._style_body()
+
+    def _style_body(self) -> None:
+        """按当前主题与是否错误态刷新正文文字样式。"""
+        p = themes.palette(self._theme)
+        color = p["error"] if self._is_error else p["field_text"]
+        size = 14 if self._is_error else 17
+        self._body.setStyleSheet(
+            "QTextBrowser#bodyText { background: transparent; border: none;"
+            " color: %s; font-size: %dpx; }" % (color, size)
+        )
 
     def retranslate_ui(self) -> None:
         """按当前界面语言刷新窗口标题（切换语言后由主程序调用）。"""

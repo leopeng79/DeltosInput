@@ -47,13 +47,16 @@ DEFAULT_CONFIG: Dict[str, Any] = {
     "debounce_ms": 350,
     "popup_timeout_ms": 6000,
     "openai": {"base_url": "", "api_key": "", "model": ""},
+    # 自定义翻译引擎（可选）：见 engines.configure_custom_engines / README「自定义引擎」
+    "custom_engines": [],
     # width：上次手动调整的宽度（默认 640）；pinned：是否钉住（始终置顶）。
     # 高度不落盘：始终由输入行数自动决定（2~8 行，见 ui_float.FloatWindow）。
     "window": {"width": 640, "pinned": False},
     # 桌面快捷方式自定义：name = 快捷方式名（不含 .lnk）；icon = 图标文件（.ico/.exe，空 = 用程序自带图标）
     "shortcut": {"name": "CC输入法", "icon": ""},
     # 界面语言：auto = 跟随系统（中文系统 → 简体中文，其余 → English）；zh = 简体中文；en = English
-    "ui": {"lang": "auto"},
+    # 界面风格：见 themes.THEME_ORDER（system / macaron / morandi / cyberpunk / gta6 / pixel）
+    "ui": {"lang": "auto", "theme": "system"},
 }
 
 

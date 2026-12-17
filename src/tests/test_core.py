@@ -18,6 +18,7 @@ import pytest
 
 import autostart
 import config
+import engines
 import hotkey
 import win_input
 
@@ -668,13 +669,10 @@ def test_brand_constants():
 
 
 def test_engine_and_target_menu_items():
-    import main as main_module
-
-    engine_keys = [key for key, _label in main_module._ENGINE_MENU_ITEMS]
-    assert engine_keys == ["auto", "caiyun", "mymemory", "google", "openai"]
-
-    target_codes = [code for code, _label in main_module._TARGET_LANG_ITEMS]
-    assert target_codes == ["en", "zh-CN", "ja", "ko"]
+    assert list(engines.ENGINE_LABELS) == ["auto", "caiyun", "mymemory", "google", "openai"]
+    assert list(engines.LANGUAGES) == [
+        "zh-CN", "zh-TW", "en", "ja", "ko", "ms", "fil", "th", "id", "vi", "fr", "de", "es", "pt",
+    ]
 
 
 def test_assets_exist_and_loadable():

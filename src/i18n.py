@@ -36,20 +36,36 @@ _current: str = ZH
 #: 语言代码 -> 界面显示名（中文界面 / English 界面）
 _LANG_NAMES: Dict[str, Dict[str, str]] = {
     ZH: {
-        "zh-CN": "中文",
+        "zh-CN": "简体中文",
+        "zh-TW": "繁體中文",
         "en": "English",
         "ja": "日本語",
         "ko": "韩语",
         "ms": "马来语",
         "fil": "菲律宾语",
+        "th": "泰语",
+        "id": "印尼语",
+        "vi": "越南语",
+        "fr": "法语",
+        "de": "德语",
+        "es": "西班牙语",
+        "pt": "葡萄牙语",
     },
     EN: {
-        "zh-CN": "Chinese",
+        "zh-CN": "Chinese (Simplified)",
+        "zh-TW": "Chinese (Traditional)",
         "en": "English",
         "ja": "Japanese",
         "ko": "Korean",
         "ms": "Malay",
         "fil": "Filipino",
+        "th": "Thai",
+        "id": "Indonesian",
+        "vi": "Vietnamese",
+        "fr": "French",
+        "de": "German",
+        "es": "Spanish",
+        "pt": "Portuguese",
     },
 }
 
@@ -204,7 +220,16 @@ _STRINGS: Dict[str, Tuple[str, str]] = {
     "menu.swap": ("⇄ 交换源语言/目标语言", "⇄ Swap Source / Target Language"),
     "menu.engine": ("翻译引擎", "Translation Engine"),
     "menu.lang": ("翻译语言", "Translation Language"),
-    "menu.more_langs": ("更多语言（后续版本支持）", "More languages (coming soon)"),
+    "menu.src_lang": ("源语言", "Source Language"),
+    "menu.tgt_lang": ("目标语言", "Target Language"),
+    "menu.theme": ("界面风格", "Interface Style"),
+    "menu.theme_switched": ("界面风格已切换", "Interface style changed"),
+    "theme.system": ("系统默认", "System Default"),
+    "theme.macaron": ("马卡龙色", "Macaron"),
+    "theme.morandi": ("莫兰迪色", "Morandi"),
+    "theme.cyberpunk": ("赛博风", "Cyberpunk"),
+    "theme.gta6": ("GTA6 风", "GTA6 Sunset"),
+    "theme.pixel": ("像素风", "Pixel"),
     "menu.auto_send": ("自动发送（上屏后按回车）", "Auto-send (press Enter after pasting)"),
     "menu.autostart": (
         "开机自启动（启动文件夹快捷方式）",
@@ -271,7 +296,7 @@ _STRINGS: Dict[str, Tuple[str, str]] = {
         "Ctrl+Enter&nbsp;&nbsp;仅上屏<br>"
         "Shift+Enter&nbsp;&nbsp;换行<br>"
         "Esc&nbsp;&nbsp;取消并隐藏<br>"
-        "点击标题栏「中文 ⇄ English」&nbsp;&nbsp;交换源语言/目标语言<br>"
+        "点击标题栏「简体中文 ⇄ English」&nbsp;&nbsp;交换源语言/目标语言<br>"
         "标题栏图标（悬停显示名称）：地球 选语言 · 图钉 钉住/取消置顶 · 箭头 收起/展开 · ✕ 关闭<br>"
         "拖动窗口边框 / 四角&nbsp;&nbsp;调整大小；输入变多窗口自动增高，删减自动回落<br><br>"
         "<b>免费引擎</b><br>"
@@ -290,7 +315,7 @@ _STRINGS: Dict[str, Tuple[str, str]] = {
         "Ctrl+Enter&nbsp;&nbsp;Paste only<br>"
         "Shift+Enter&nbsp;&nbsp;New line<br>"
         "Esc&nbsp;&nbsp;Cancel and hide<br>"
-        'Click the "中文 ⇄ English" badge in the title bar&nbsp;&nbsp;Swap source / target language<br>'
+        'Click the "Chinese ⇄ English" badge in the title bar&nbsp;&nbsp;Swap source / target language<br>'
         "Title-bar icons (hover to see names): globe = language · pin = pin on top · chevron = collapse / expand · ✕ = close<br>"
         "Drag the window border / corners&nbsp;&nbsp;Resize; the window grows as you type more lines and shrinks back when you delete<br><br>"
         "<b>Free engines</b><br>"
@@ -337,7 +362,7 @@ _STRINGS: Dict[str, Tuple[str, str]] = {
         "Type Chinese here — the translation appears on the right…",
     ),
     "float.placeholder.en_to_zh": (
-        "Type English here…",
+        "在这里输入英文，右侧实时显示中文…",
         "Type English here — Chinese appears on the right…",
     ),
     "float.placeholder.generic": (
@@ -350,8 +375,8 @@ _STRINGS: Dict[str, Tuple[str, str]] = {
         "Click to swap translation direction (source ⇄ target)",
     ),
     "float.tip.lang": (
-        "翻译语言（点击选择方向）",
-        "Translation language (click to choose a direction)",
+        "翻译语言（选择源语言 / 目标语言）",
+        "Translation language (choose source / target)",
     ),
     "float.tip.pin": (
         "钉住（始终置顶）\n不钉住时：点到浏览器等窗口后 CC 自动退到后面，不挡页面",
@@ -395,6 +420,10 @@ _STRINGS: Dict[str, Tuple[str, str]] = {
     "engine.caiyun.bad_format": (
         "彩云小译响应格式异常",
         "Caiyun returned an unexpected response format",
+    ),
+    "engine.caiyun.unsupported": (
+        "彩云小译不支持该语言方向（{pair}）",
+        "Caiyun does not support this language pair ({pair})",
     ),
     "engine.caiyun.rc": ("彩云小译返回 rc={rc}", "Caiyun returned rc={rc}"),
     "engine.caiyun.empty": ("彩云小译未返回译文", "Caiyun returned no translation"),
@@ -441,6 +470,21 @@ _STRINGS: Dict[str, Tuple[str, str]] = {
         "OpenAI 兼容响应缺少 choices[0].message.content",
         "OpenAI-compatible response is missing choices[0].message.content",
     ),
+    "engine.custom.not_configured": (
+        "自定义引擎「{name}」配置不完整（缺少 url 或 model）",
+        'Custom engine "{name}" is not configured (missing url or model)',
+    ),
+    "engine.custom.unsupported": (
+        "{name} 不支持该语言方向（{pair}）",
+        "{name} does not support this language pair ({pair})",
+    ),
+    "engine.custom.err_request": ("{name} 请求失败", "{name} request failed"),
+    "engine.custom.err_parse": ("{name} 响应无法解析", "{name} response could not be parsed"),
+    "engine.custom.bad_response": (
+        "{name} 响应格式异常或缺少译文",
+        "{name} returned an unexpected response or no translation",
+    ),
+    "engine.custom.empty": ("{name} 返回了空译文", "{name} returned an empty translation"),
     "engine.openai.empty": (
         "OpenAI 兼容未返回译文",
         "OpenAI-compatible engine returned no translation",

@@ -24,6 +24,8 @@ from PySide6.QtWidgets import QApplication, QLabel, QPushButton
 
 import config
 import engines
+import i18n
+import themes
 import ui_float
 import ui_popup
 import win_input
@@ -225,48 +227,105 @@ def test_title_bar_icons_render_non_empty(qapp):
         )
         assert painted > 20, "图标 %s 几乎没画出内容" % kind
     # 钉住图标勾选态为蓝色、未勾选为灰色
-    icon = ui_float._icon_for("pin")
+    icon = ui_float._icon_for("pin", themes.icon_colors("system"))
     off = icon.pixmap(ui_float._ICON_SIZE, ui_float._ICON_SIZE, QIcon.Mode.Normal, QIcon.State.Off)
     on = icon.pixmap(ui_float._ICON_SIZE, ui_float._ICON_SIZE, QIcon.Mode.Normal, QIcon.State.On)
     assert not off.isNull() and not on.isNull()
 
 
-def test_lang_menu_lists_all_pairs_in_chinese(qapp, cfg):
+def test_lang_menu_lists_all_languages_in_chinese(qapp, cfg):
     window = ui_float.FloatWindow(cfg)
 
-    labels = [action.text() for action in window._lang_menu.actions()]
-    assert len(labels) == len(engines.LANG_PAIRS) == 10
-    assert "中文 → English" in labels
-    assert "中文 → 韩语" in labels
-    assert "韩语 → 中文" in labels
-    assert "中文 → 马来语" in labels
-    assert "马来语 → 中文" in labels
-    assert "中文 → 菲律宾语" in labels
-    assert "菲律宾语 → 中文" in labels
-    for label in labels:
-        assert "Bahasa" not in label and "Filipino" not in label and "한국어" not in label
+    # 顶层：源语言 / 目标语言两个子菜单，各自列出 14 种语言
+    assert [a.text() for a in window._lang_menu.actions()] == ["源语言", "目标语言"]
+    src_labels = [a.text() for a in window._lang_src_menu.actions()]
+    tgt_labels = [a.text() for a in window._lang_tgt_menu.actions()]
+    assert len(src_labels) == len(tgt_labels) == len(engines.LANGUAGES) == 14
+    assert src_labels == [
+        "简体中文", "繁體中文", "English", "日本語", "韩语", "马来语", "菲律宾语",
+        "泰语", "印尼语", "越南语", "法语", "德语", "西班牙语", "葡萄牙语",
+    ]
+    assert "Bahasa" not in "".join(src_labels) and "Filipino" not in "".join(src_labels)
 
     # 当前方向勾选：默认 zh-CN -> en
     window._sync_lang_menu()
-    checked = [a.text() for a in window._lang_menu.actions() if a.isChecked()]
-    assert checked == ["中文 → English"]
+    assert [c for c, a in window._src_actions.items() if a.isChecked()] == ["zh-CN"]
+    assert [c for c, a in window._tgt_actions.items() if a.isChecked()] == ["en"]
 
-    # 点选「中文 → 马来语」→ 写配置 + 刷新徽标 + 菜单勾选
-    action_ms = next(a for a in window._lang_menu.actions() if a.text() == "中文 → 马来语")
-    action_ms.trigger()
+    # 点选目标语言「马来语」→ 只改目标语言 + 写配置 + 刷新徽标
+    window._tgt_actions["ms"].trigger()
     qapp.processEvents()
     assert window._lang_pair() == ("zh-CN", "ms")
-    assert window._lang_badge.text() == "中文%s马来语" % engines.SWAP_SYMBOL
-    checked = [a.text() for a in window._lang_menu.actions() if a.isChecked()]
-    assert checked == ["中文 → 马来语"]
+    assert window._lang_badge.text() == "简体中文%s马来语" % engines.SWAP_SYMBOL
     saved = json.loads(open(config.CONFIG_PATH, encoding="utf-8").read())
     assert saved["target_lang"] == "ms"
 
-    # 再点徽标反向：中文 ⇄ 马来语 → 马来语 → 中文
+    # 点选源语言「泰语」→ 只改源语言，目标语言保持马来语
+    window._src_actions["th"].trigger()
+    qapp.processEvents()
+    assert window._lang_pair() == ("th", "ms")
+
+    # 目标语言选到与源语言相同（泰语）→ 自动对调
+    window._tgt_actions["th"].trigger()
+    qapp.processEvents()
+    assert window._lang_pair() == ("ms", "th")
+
+    # 徽标反向
     window.swap_languages()
     qapp.processEvents()
-    assert window._lang_pair() == ("ms", "zh-CN")
-    assert window._lang_badge.text() == "马来语%s中文" % engines.SWAP_SYMBOL
+    assert window._lang_pair() == ("th", "ms")
+    assert window._lang_badge.text() == "泰语%s马来语" % engines.SWAP_SYMBOL
+    window.deleteLater()
+    qapp.processEvents()
+
+
+def test_theme_switch_updates_stylesheet_and_icons(qapp, cfg):
+    window = ui_float.FloatWindow(cfg)
+    assert window._theme == "system"
+    assert "#FFFFFF" in window.styleSheet()
+    assert "border-radius: 12px" in window.styleSheet()
+
+    window.apply_theme("pixel")
+    qapp.processEvents()
+    assert window._theme == "pixel"
+    assert "#1A1C2C" in window.styleSheet()
+    assert "border-radius: 0px" in window.styleSheet()
+    assert "#94B0C2" in window._status.styleSheet()
+    assert not window._lang_btn.icon().isNull()
+    assert not window._collapse_btn.icon().isNull()
+
+    # 未知风格回退系统默认
+    window.apply_theme("no-such-theme")
+    assert window._theme == "system"
+    window.deleteLater()
+    qapp.processEvents()
+
+
+def test_english_ui_widens_window_so_badge_is_not_clipped(qapp, cfg):
+    """英文界面文案更长（Chinese (Simplified) ⇄ English）：徽标与下拉框不被压缩，窗口自动加宽。"""
+    i18n.set_language("en")
+    window = ui_float.FloatWindow(cfg)
+    window.retranslate_ui()
+    window.show()
+    qapp.processEvents()
+    badge = window._lang_badge
+    combo = window._engine_combo
+    assert badge.text() == "Chinese (Simplified)%sEnglish" % engines.SWAP_SYMBOL
+    assert badge.width() >= badge.sizeHint().width()
+    assert combo.width() >= combo.sizeHint().width()
+    en_width = window.width()
+    assert en_width >= 640
+    assert en_width >= window._min_window_width()
+
+    # 切回中文：文案变短，窗口收回（配置宽度或标题栏最小宽度中的较大者），徽标仍完整显示
+    i18n.set_language("zh")
+    window.retranslate_ui()
+    qapp.processEvents()
+    assert badge.text() == "简体中文%sEnglish" % engines.SWAP_SYMBOL
+    assert badge.width() >= badge.sizeHint().width()
+    assert window.width() < en_width
+    assert window.width() == max(640, window._min_window_width())
+    window.close()
     window.deleteLater()
     qapp.processEvents()
 

@@ -73,23 +73,28 @@ def test_i18n_resolve_explicit_env_and_auto(monkeypatch):
 
 
 def test_config_default_ui_language_is_auto():
-    assert config.DEFAULT_CONFIG["ui"] == {"lang": "auto"}
+    assert config.DEFAULT_CONFIG["ui"] == {"lang": "auto", "theme": "system"}
     with open(config.CONFIG_PATH, "r", encoding="utf-8") as fp:
         on_disk = json.load(fp)
-    assert on_disk["ui"] == {"lang": "auto"}
+    assert on_disk["ui"].get("lang") == "auto"
 
 
 def test_language_and_engine_labels_follow_ui_language():
     i18n.set_language("zh")
-    assert engines.pair_label("zh-CN", "ms") == "中文 → 马来语"
-    assert engines.badge_label("zh-CN", "en") == "中文 ⇄ English"
+    assert engines.pair_label("zh-CN", "ms") == "简体中文 → 马来语"
+    assert engines.pair_label("zh-CN", "zh-TW") == "简体中文 → 繁體中文"
+    assert engines.pair_label("zh-CN", "th") == "简体中文 → 泰语"
+    assert engines.badge_label("zh-CN", "en") == "简体中文 ⇄ English"
+    assert engines.badge_label("zh-CN", "pt") == "简体中文 ⇄ 葡萄牙语"
     assert engines.engine_label("caiyun") == "彩云小译"
     assert engines.engine_label("auto") == "自动（智能回退）"
 
     i18n.set_language("en")
-    assert engines.pair_label("zh-CN", "ms") == "Chinese → Malay"
-    assert engines.pair_label("fil", "zh-CN") == "Filipino → Chinese"
-    assert engines.badge_label("zh-CN", "ko") == "Chinese ⇄ Korean"
+    assert engines.pair_label("zh-CN", "ms") == "Chinese (Simplified) → Malay"
+    assert engines.pair_label("fil", "zh-CN") == "Filipino → Chinese (Simplified)"
+    assert engines.pair_label("zh-TW", "en") == "Chinese (Traditional) → English"
+    assert engines.badge_label("zh-CN", "ko") == "Chinese (Simplified) ⇄ Korean"
+    assert engines.badge_label("zh-CN", "de") == "Chinese (Simplified) ⇄ German"
     assert engines.engine_label("caiyun") == "Caiyun"
     assert engines.engine_label("auto") == "Auto (smart fallback)"
     assert engines.engine_label("openai") == "OpenAI-compatible"
@@ -151,16 +156,18 @@ def test_float_window_builds_in_english(qapp, gui_cfg):
     # 引擎下拉与语言菜单：英文
     texts = [window._engine_combo.itemText(i) for i in range(window._engine_combo.count())]
     assert texts[0] == "Auto" and "Caiyun" in texts
-    lang_texts = [a.text() for a in window._lang_actions]
-    assert "Chinese → English" in lang_texts and "Chinese → Malay" in lang_texts
-    # 徽标：中文界面下是「中文 ⇄ English」，英文界面下是「Chinese ⇄ English」
-    assert window._lang_badge.text() == "Chinese ⇄ English"
+    src_texts = [a.text() for a in window._src_actions.values()]
+    tgt_texts = [a.text() for a in window._tgt_actions.values()]
+    assert "Chinese (Simplified)" in src_texts and "Chinese (Traditional)" in src_texts
+    assert "Thai" in tgt_texts and "Portuguese" in tgt_texts
+    # 徽标：中文界面下是「简体中文 ⇄ English」，英文界面下是「Chinese (Simplified) ⇄ English」
+    assert window._lang_badge.text() == "Chinese (Simplified) ⇄ English"
 
     # 切到 en 后的英文就绪提示随方向变化
     window.set_language_pair("en", "zh-CN")
     qapp.processEvents()
     assert window._input_edit.placeholderText().startswith("Type English here")
-    assert window._lang_badge.text() == "English ⇄ Chinese"
+    assert window._lang_badge.text() == "English ⇄ Chinese (Simplified)"
 
     window.hide()
     window.deleteLater()
@@ -189,8 +196,10 @@ def test_controller_switches_ui_language_live_and_persists(qapp, gui_cfg):
         # 引擎子菜单与语言子菜单：英文
         engine_texts = [a.text() for a in controller._engine_actions.values()]
         assert "Auto (smart fallback)" in engine_texts and "Caiyun" in engine_texts
-        lang_texts = [a.text() for a in controller._lang_actions.values()]
-        assert "Chinese → English" in lang_texts
+        src_texts = [a.text() for a in controller._src_lang_actions.values()]
+        tgt_texts = [a.text() for a in controller._tgt_lang_actions.values()]
+        assert "Chinese (Simplified)" in src_texts and "Chinese (Traditional)" in src_texts
+        assert "Portuguese" in tgt_texts and "Vietnamese" in tgt_texts
         # 托盘 tooltip
         assert controller._tray.toolTip() == "CC Input (F9 / F8)"
         # 浮窗与弹窗
@@ -203,9 +212,10 @@ def test_controller_switches_ui_language_live_and_persists(qapp, gui_cfg):
         # 已写入 config.json
         with open(config.CONFIG_PATH, "r", encoding="utf-8") as fp:
             saved = json.load(fp)
-        assert saved["ui"] == {"lang": "en"}
+        assert saved["ui"]["lang"] == "en"
+        assert saved["ui"]["theme"] == "system"
         # DEFAULT_CONFIG 不被污染
-        assert config.DEFAULT_CONFIG["ui"] == {"lang": "auto"}
+        assert config.DEFAULT_CONFIG["ui"] == {"lang": "auto", "theme": "system"}
 
         # 切回中文
         controller.apply_ui_language("zh")
@@ -221,7 +231,8 @@ def test_controller_switches_ui_language_live_and_persists(qapp, gui_cfg):
         controller.apply_ui_language("xx")
         qapp.processEvents()
         with open(config.CONFIG_PATH, "r", encoding="utf-8") as fp:
-            assert json.load(fp)["ui"] == {"lang": "auto"}
+            saved = json.load(fp)["ui"]
+            assert saved["lang"] == "auto" and saved["theme"] == "system"
     finally:
         controller.shutdown()
         controller.float_window.deleteLater()

@@ -12,6 +12,7 @@ import pytest
 import requests
 
 import engines
+import i18n
 
 
 # ---------------------------------------------------------------------------
@@ -510,7 +511,7 @@ def test_openai_request_and_response(fake_session):
     assert call["json"]["temperature"] == 0.2
     messages = call["json"]["messages"]
     assert messages[0]["role"] == "system"
-    assert "中文" in messages[0]["content"] and "English" in messages[0]["content"]
+    assert "Chinese (Simplified)" in messages[0]["content"] and "English" in messages[0]["content"]
     assert messages[1] == {"role": "user", "content": "你好世界"}
 
 
@@ -719,51 +720,37 @@ def test_clear_cache_empties_store(monkeypatch):
 
 
 # ---------------------------------------------------------------------------
-# 多语言支持（zh / en / ja / ko / ms / fil，共 6 语言 10 方向）
+# 多语言支持（14 种语言，任意两种语言互译，共 182 个方向）
 # ---------------------------------------------------------------------------
-def test_lang_tables_cover_six_languages():
-    assert engines.LANG_NAMES == {
-        "zh-CN": "中文",
-        "en": "English",
-        "ja": "日本語",
-        "ko": "韩语",
-        "ms": "马来语",
-        "fil": "菲律宾语",
-    }
-    assert engines.LANGUAGES is engines.LANG_NAMES
-    assert engines.LANG_CODE == {
-        "zh-CN": "zh",
-        "en": "en",
-        "ja": "ja",
-        "ko": "ko",
-        "ms": "ms",
-        "fil": "fil",
-    }
-    assert engines.LANG_PAIRS == [
-        ("zh-CN", "en"),
-        ("en", "zh-CN"),
-        ("zh-CN", "ja"),
-        ("ja", "zh-CN"),
-        ("zh-CN", "ko"),
-        ("ko", "zh-CN"),
-        ("zh-CN", "ms"),
-        ("ms", "zh-CN"),
-        ("zh-CN", "fil"),
-        ("fil", "zh-CN"),
+def _all_pairs():
+    return [(a, b) for a in engines.LANGUAGES for b in engines.LANGUAGES if a != b]
+
+
+def test_lang_tables_cover_fourteen_languages():
+    assert list(engines.LANGUAGES) == [
+        "zh-CN", "zh-TW", "en", "ja", "ko", "ms", "fil", "th", "id", "vi", "fr", "de", "es", "pt",
     ]
-    # 旧名保留为同一对象的别名，避免调用方 import 失败
-    assert engines.LANG_NAME is engines.LANG_NAMES
+    assert len(_all_pairs()) == 14 * 13 == 182
+    # 界面显示名必须覆盖全部语言（中文 / 英文两套）
+    i18n.set_language("zh")
+    for code in engines.LANGUAGES:
+        assert i18n.lang_name(code) != code
+    i18n.set_language("en")
+    for code in engines.LANGUAGES:
+        assert i18n.lang_name(code) != code
+    i18n.set_language("zh")
 
 
-def test_lang_labels_for_ms_and_fil():
-    # 语言显示名统一用中文（English / 日本語 保持原样），方便在菜单里一眼选择
-    assert engines.badge_label("zh-CN", "ms") == "中文%s马来语" % engines.SWAP_SYMBOL
-    assert engines.badge_label("zh-CN", "fil") == "中文%s菲律宾语" % engines.SWAP_SYMBOL
-    assert engines.badge_label("zh-CN", "ko") == "中文%s韩语" % engines.SWAP_SYMBOL
-    assert engines.pair_label("fil", "zh-CN") == "菲律宾语%s中文" % engines.PAIR_ARROW
-    assert engines.pair_label("zh-CN", "ms") == "中文%s马来语" % engines.PAIR_ARROW
-    assert engines.pair_label("ko", "zh-CN") == "韩语%s中文" % engines.PAIR_ARROW
-    for src, tgt in engines.LANG_PAIRS:
+def test_lang_labels_for_new_languages():
+    i18n.set_language("zh")
+    assert engines.badge_label("zh-CN", "ms") == "简体中文%s马来语" % engines.SWAP_SYMBOL
+    assert engines.badge_label("zh-CN", "fil") == "简体中文%s菲律宾语" % engines.SWAP_SYMBOL
+    assert engines.badge_label("zh-TW", "en") == "繁體中文%sEnglish" % engines.SWAP_SYMBOL
+    assert engines.pair_label("fil", "zh-CN") == "菲律宾语%s简体中文" % engines.PAIR_ARROW
+    assert engines.pair_label("zh-CN", "th") == "简体中文%s泰语" % engines.PAIR_ARROW
+    assert engines.pair_label("zh-CN", "pt") == "简体中文%s葡萄牙语" % engines.PAIR_ARROW
+    assert engines.pair_label("de", "fr") == "德语%s法语" % engines.PAIR_ARROW
+    for src, tgt in _all_pairs():
         label = engines.pair_label(src, tgt)
         assert "Bahasa" not in label and "Filipino" not in label and "한국어" not in label
 
@@ -776,12 +763,52 @@ def test_caiyun_supports_only_four_core_languages():
     assert caiyun.supports("ms", "zh-CN") is False
     assert caiyun.supports("zh-CN", "fil") is False
     assert caiyun.supports("fil", "zh-CN") is False
+    assert caiyun.supports("zh-CN", "zh-TW") is False
+    assert caiyun.supports("zh-CN", "th") is False
+    assert caiyun.supports("en", "fr") is False
+    assert caiyun.supports("en", "en") is False
+
+
+def test_caiyun_rejects_unsupported_pair_with_localized_error():
+    i18n.set_language("zh")
+    with pytest.raises(engines.EngineError, match="不支持该语言方向"):
+        engines.CaiyunEngine().translate("你好", "zh-CN", "th")
+    i18n.set_language("en")
+    with pytest.raises(engines.EngineError, match="does not support"):
+        engines.CaiyunEngine().translate("你好", "zh-CN", "th")
+    i18n.set_language("zh")
+
+
+def test_caiyun_skipped_for_zh_tw_and_european_languages(monkeypatch):
+    """zh-TW / 泰语 / 法语等不在彩云能力内：自动模式必须跳过彩云，直接走 MyMemory。"""
+    caiyun = FakeEngine("caiyun", "彩云小译", result="SHOULD NOT BE USED")
+    mymemory = FakeEngine("mymemory", "MyMemory", result="Bonjour")
+    google = FakeEngine("google", "Google", result="SHOULD NOT BE USED")
+    caiyun.supports = lambda src, tgt: (
+        src != tgt and src in {"zh-CN", "en", "ja", "ko"} and tgt in {"zh-CN", "en", "ja", "ko"}
+    )
+    monkeypatch.setitem(engines.ENGINES, "caiyun", caiyun)
+    monkeypatch.setitem(engines.ENGINES, "mymemory", mymemory)
+    monkeypatch.setitem(engines.ENGINES, "google", google)
+    for src, tgt in [("zh-CN", "th"), ("zh-TW", "en"), ("en", "fr"), ("zh-CN", "zh-TW")]:
+        engines.clear_cache()
+        result = engines.translate_with_fallback("你好", src, tgt, "auto")
+        assert result.engine_key == "mymemory"
+        assert result.text == "Bonjour"
+    assert caiyun.calls == []
 
 
 def test_mymemory_supports_all_registered_pairs():
     mymemory = engines.MyMemoryEngine()
-    for src, tgt in engines.LANG_PAIRS:
+    for src, tgt in _all_pairs():
         assert mymemory.supports(src, tgt) is True
+
+
+def test_mymemory_passes_new_language_codes_directly(fake_session):
+    session = fake_session(FakeResponse({"responseStatus": 200, "responseData": {"translatedText": "Bonjour"}}))
+    assert engines.MyMemoryEngine().translate("你好", "zh-CN", "fr") == "Bonjour"
+    assert session.calls[0]["params"]["langpair"] == "zh-CN|fr"
+    assert session.calls[0]["params"]["q"] == "你好"
 
 
 def test_fallback_skips_caiyun_for_ms_and_fil(monkeypatch):
@@ -838,7 +865,7 @@ def test_openai_prompt_uses_language_names(fake_session):
     )
     assert engines.OpenAICompatEngine().translate("你好", "zh-CN", "ja") == "こんにちは"
     system_prompt = session.calls[0]["json"]["messages"][0]["content"]
-    assert "中文" in system_prompt and "日本語" in system_prompt
+    assert "Chinese (Simplified)" in system_prompt and "Japanese" in system_prompt
 
 
 # ---------------------------------------------------------------------------
