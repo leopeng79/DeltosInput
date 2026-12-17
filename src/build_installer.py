@@ -155,6 +155,9 @@ def main() -> int:
     Returns:
         退出码。
     """
+    import i18n  # noqa: PLC0415 - 仅命令行入口需要
+
+    i18n.ensure_utf8_streams()
     parser = argparse.ArgumentParser(description="构建 CC 输入法安装版（绿色安装器）")
     parser.add_argument(
         "--rebuild-green",

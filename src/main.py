@@ -1290,6 +1290,8 @@ def main(argv: Optional[list] = None) -> int:
     """
     arguments = list(sys.argv if argv is None else argv)
     check_mode = "--check" in arguments
+    # 控制台 / 管道输出统一 UTF-8，避免非 UTF-8 代码页（如 cp1252）下 --check 打印中文报错
+    i18n.ensure_utf8_streams()
 
     app = QApplication(arguments)
     app.setQuitOnLastWindowClosed(False)

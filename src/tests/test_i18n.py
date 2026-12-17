@@ -8,6 +8,7 @@ from __future__ import annotations
 import json
 import os
 import string
+import sys
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
@@ -240,3 +241,33 @@ def test_controller_switches_ui_language_live_and_persists(qapp, gui_cfg):
         controller.float_window.deleteLater()
         controller.popup.deleteLater()
         qapp.processEvents()
+
+
+def test_ensure_utf8_streams_reconfigures_and_replaces_missing(monkeypatch):
+    """ensure_utf8_streams：可重配置的流切 UTF-8；windowed 下为 None 时替换为空设备。"""
+
+    class FakeStream:
+        def __init__(self):
+            self.calls = []
+
+        def reconfigure(self, **kwargs):
+            self.calls.append(kwargs)
+
+    out, err = FakeStream(), FakeStream()
+    monkeypatch.setattr(sys, "stdout", out)
+    monkeypatch.setattr(sys, "stderr", err)
+    i18n.ensure_utf8_streams()
+    assert out.calls == [{"encoding": "utf-8", "errors": "replace"}]
+    assert err.calls == [{"encoding": "utf-8", "errors": "replace"}]
+
+    # windowed 模式（pythonw）下流为 None：替换为空设备，print 中文不再报错
+    monkeypatch.setattr(sys, "stdout", None)
+    monkeypatch.setattr(sys, "stderr", None)
+    i18n.ensure_utf8_streams()
+    replaced_out, replaced_err = sys.stdout, sys.stderr
+    assert replaced_out is not None and replaced_err is not None
+    try:
+        print("中文")
+    finally:
+        replaced_out.close()
+        replaced_err.close()

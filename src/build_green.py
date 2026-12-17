@@ -441,6 +441,9 @@ def main() -> int:
     Returns:
         退出码。
     """
+    import i18n  # noqa: PLC0415 - 仅命令行入口需要
+
+    i18n.ensure_utf8_streams()
     parser = argparse.ArgumentParser(description="构建 CC 输入法绿色版（PyInstaller onedir）")
     parser.add_argument(
         "--keep-tmp",

@@ -188,6 +188,7 @@ def main(argv: Optional[List[str]] = None) -> int:
     Returns:
         进程退出码（0 成功）。
     """
+    i18n.ensure_utf8_streams()
     i18n.set_language(os.environ.get("CC_UI_LANG", "auto"))
     args = build_parser().parse_args(argv)
     try:

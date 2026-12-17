@@ -430,6 +430,7 @@ Logo 源图为 `src/assets/logo_source.png`（1024×1024，深色背景 + 紫青
 - **只查一次缓存**：命中缓存不进线程池。
 - **轻量导入**：只 import 用到的 Qt 符号；`config / hotkey / win_input / engines / autostart` 纯 Python 模块不依赖 PySide6。
 - **单份常量**：引擎显示名统一来自 `engines.ENGINE_LABELS`，语言注册表来自 `engines.LANGUAGES`（显示名来自 `i18n._LANG_NAMES`），主题调色板来自 `themes.THEMES`（Apple 深色在 `themes._EXTRA_PALETTES["apple_dark"]`，`system` 由 `themes.resolve()` 按系统深浅色解析），HTTP 调用/超时/异常包装统一走 `engines._http_json()`，剪贴板重试参数统一为 `win_input._CLIPBOARD_RETRIES / _CLIPBOARD_RETRY_DELAY`。
+- **控制台输出编码**：命令行入口（`create_shortcut.py`、`installer.py`、`main.py`、`build_green.py`、`build_installer.py` 以及 `engines.py` / `autostart.py` 的自测块）开头调用 `i18n.ensure_utf8_streams()`，把 `stdout` / `stderr` 重配置为 UTF-8（`errors="replace"`），windowed 模式下流为 `None` 时替换为空设备——避免英文系统 / GitHub Windows runner（cp1252 代码页）下 `print` 中文抛 `UnicodeEncodeError`。
 - **缓存重绘**：工具栏矢量图标 `_icon_for(kind, colors)` 带 `lru_cache(maxsize=64)`，主题 QSS `themes.float_qss/popup_qss/dialog_qss/menu_qss` 按解析后的调色板名带 `lru_cache`（切换主题只换样式表与 5 个按钮图标（globe / pin / chevron / menu / close），不重建窗口；菜单样式在下次弹出时刷新）；状态栏文案/错误态未变不重复重绘，译文未变不重复 `setPlainText`。
 - 托盘图标、菜单只在启动时构建一次；所有路径基于 `__file__`。
 

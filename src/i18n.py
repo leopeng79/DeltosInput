@@ -18,6 +18,7 @@
 from __future__ import annotations
 
 import os
+import sys
 from typing import Dict, Tuple
 
 #: 语言代码：简体中文 / English
@@ -262,6 +263,28 @@ def set_language(pref: object) -> str:
     global _current
     _current = resolve(pref)
     return _current
+
+
+def ensure_utf8_streams() -> None:
+    """让 ``stdout`` / ``stderr`` 以 UTF-8 输出，避免非 UTF-8 控制台代码页下打印中文报错。
+
+    Windows 控制台 / 管道在非 UTF-8 区域（如英文系统 cp1252）下，Python 默认用
+    ``locale.getpreferredencoding()`` 编码输出，``print`` 中文会抛 ``UnicodeEncodeError``。
+    命令行入口在开始输出前调用本函数，把流重新配置为 ``utf-8``（不可编码字符用 ``?``
+    替换而不是抛异常）；windowed 模式下流为 ``None`` 时替换成空设备，保证 ``print`` 安全。
+    """
+    for name in ("stdout", "stderr"):
+        stream = getattr(sys, name, None)
+        if stream is None:
+            setattr(sys, name, open(os.devnull, "w", encoding="utf-8"))
+            continue
+        reconfigure = getattr(stream, "reconfigure", None)
+        if reconfigure is None:
+            continue
+        try:
+            reconfigure(encoding="utf-8", errors="replace")
+        except (AttributeError, OSError, ValueError):
+            pass
 
 
 def t(key: str, /, **kwargs: object) -> str:

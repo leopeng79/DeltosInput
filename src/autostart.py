@@ -249,6 +249,7 @@ def current_value() -> Optional[str]:
 
 
 if __name__ == "__main__":  # pragma: no cover - 手工自测入口
+    i18n.ensure_utf8_streams()
     print("shortcut     :", shortcut_path())
     print("command      :", build_command())
     print("is_enabled   :", is_enabled())

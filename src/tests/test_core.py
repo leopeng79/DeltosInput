@@ -685,6 +685,43 @@ def test_create_desktop_shortcut_script_custom_name_target_icon(tmp_path):
     assert "不存在" in (bad.stderr + bad.stdout)
 
 
+def test_create_shortcut_script_prints_utf8_on_non_utf8_console(tmp_path):
+    """非 UTF-8 控制台代码页（如 Windows 英文系统 cp1252）下打印中文不能抛 UnicodeEncodeError。
+
+    模拟方式：子进程设置 ``PYTHONIOENCODING=cp1252``（等价于 GitHub Windows runner 上
+    管道 stdout 的默认编码）。入口须把输出流切到 UTF-8，中文提示完整输出且退出码 0。
+    """
+    script = CODE_DIR / "create_shortcut.py"
+    out_dir = tmp_path / "cp1252"
+    proc = subprocess.run(
+        [sys.executable, str(script), "--name", "CC测试", "--target", "source", "--dir", str(out_dir)],
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+        cwd=str(CODE_DIR),
+        env={**os.environ, "CC_UI_LANG": "zh", "PYTHONIOENCODING": "cp1252"},
+        timeout=60,
+    )
+    assert proc.returncode == 0, proc.stderr
+    assert "名称：CC测试" in proc.stdout
+    assert (out_dir / "CC测试.lnk").is_file()
+
+    # 失败路径写 stderr 的中文同样不能因编码报错
+    bad = subprocess.run(
+        [sys.executable, str(script), "--icon", str(tmp_path / "nope.ico"), "--dir", str(out_dir)],
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+        cwd=str(CODE_DIR),
+        env={**os.environ, "CC_UI_LANG": "zh", "PYTHONIOENCODING": "cp1252"},
+        timeout=60,
+    )
+    assert bad.returncode == 1
+    assert "不存在" in (bad.stderr + bad.stdout)
+
+
 def test_config_has_shortcut_section():
     assert config.DEFAULT_CONFIG["shortcut"] == {"name": "CC输入法", "icon": ""}
 

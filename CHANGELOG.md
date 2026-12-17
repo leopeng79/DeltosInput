@@ -59,6 +59,14 @@ in-window menu button, and a CI fix.
   shell (PowerShell) does not expand `*.py` wildcards for native commands, so pyflakes received
   the literal pattern and exited with "Invalid argument". The workflow now runs
   `python -m pyflakes .` (directory recursion, shell-independent).
+- **CLI scripts crashed on non-UTF-8 consoles** — on Windows runners / English-locale systems
+  (cp1252 console or pipe), `create_shortcut.py`, `installer.py --silent` and `main.py --check`
+  raised `UnicodeEncodeError: 'charmap' codec can't encode characters` when printing Chinese
+  messages. New `i18n.ensure_utf8_streams()` reconfigures `stdout` / `stderr` to UTF-8 (with
+  `errors="replace"`) at every command-line entry point (`create_shortcut.py`, `installer.py`,
+  `main.py`, `build_green.py`, `build_installer.py`, and the `engines.py` / `autostart.py` self-test
+  blocks) and replaces missing streams with the null device in windowed mode, so output is
+  identical on any code page.
 - **Stale desktop shortcut icon after a logo upgrade** — the portable build's desktop shortcut
   and the installer's Desktop / Start Menu shortcuts no longer pin `IconLocation` to
   `_internal/assets/cc.ico`; they leave it empty so Windows takes the icon embedded in
@@ -84,12 +92,13 @@ in-window menu button, and a CI fix.
 
 ### Tests
 
-- 252 automated tests (up from 229), adding `tests/test_direction_auto.py` for Windows LANGID /
+- 254 automated tests (up from 229), adding `tests/test_direction_auto.py` for Windows LANGID /
   locale mapping, system-based default direction, config migration, manual-choice persistence,
   the menu auto-direction toggle and the title-bar menu button, plus `tests/test_win_blur.py` for
   the acrylic helper, glass colour parsing, menu/submenu hooking and dark/light Follow System
   resolution; `tests/test_themes.py` now covers the Apple palette, Follow System dark mode and
-  live theme switching of the glass menus.
+  live theme switching of the glass menus; `test_create_shortcut_script_prints_utf8_on_non_utf8_console`
+  and `test_ensure_utf8_streams_reconfigures_and_replaces_missing` lock in the UTF-8 console fix.
 
 ## [0.3.0] - 2026-12-17
 

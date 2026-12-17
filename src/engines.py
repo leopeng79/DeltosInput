@@ -1417,5 +1417,6 @@ def translate_with_fallback(
 
 
 if __name__ == "__main__":  # pragma: no cover - 手工自测入口
+    i18n.ensure_utf8_streams()
     print(translate_with_fallback("你好世界，今天天气不错", "zh-CN", "en", "auto"))
     print(translate_with_fallback("Hello world, nice to meet you", "en", "zh-CN", "auto"))

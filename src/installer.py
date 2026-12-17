@@ -1016,11 +1016,8 @@ class InstallerWizard:
 # 命令行
 # ---------------------------------------------------------------------------
 def _ensure_streams() -> None:
-    """windowed 模式下 stdout/stderr 为 None，替换成空设备避免报错。"""
-    if sys.stdout is None:
-        sys.stdout = open(os.devnull, "w", encoding="utf-8")
-    if sys.stderr is None:
-        sys.stderr = open(os.devnull, "w", encoding="utf-8")
+    """windowed 模式下 stdout/stderr 为 None 时替换成空设备，并把输出流切到 UTF-8。"""
+    i18n.ensure_utf8_streams()
 
 
 def build_parser() -> argparse.ArgumentParser:
