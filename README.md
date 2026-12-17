@@ -54,6 +54,14 @@ switch back. CC Input keeps the translation **next to your cursor**:
   <img src="docs/images/collapsed.png" alt="Collapsed to title bar" width="49%" />
 </p>
 
+## Platform support
+
+| Platform | Status | Notes |
+| --- | --- | --- |
+| Windows 10 / 11 (x64) | Supported | Prebuilt portable zip and installer on the [Releases](../../releases) page; run from source with Python 3.13+. |
+| macOS | Not supported yet | No macOS build. The input layer (`win_input.py`, `hotkey.py`, `autostart.py`, `shortcut.py`, `installer.py`) is Windows-specific — Win32 clipboard, `SendInput`, `RegisterHotKey`, `.lnk` shortcuts, `.bat` uninstaller — so a macOS port needs a new backend (NSPasteboard / CGEventTap with Accessibility permission, LaunchAgents, a signed and notarized `.app`). On the roadmap. |
+| Linux | Not supported | Depends on the same Windows-specific input layer; no plan yet. |
+
 ## Quick start
 
 ### Option A — Download a build
@@ -205,7 +213,8 @@ cc-input/
 
 ## Notes & limitations
 
-- **Windows only** (uses Win32 APIs for global hotkeys, clipboard paste and cursor position).
+- **Windows only** — see [Platform support](#platform-support). Uses Win32 APIs for global hotkeys,
+  clipboard paste and cursor position; macOS and Linux are not supported yet.
 - **Free translation endpoints are third-party services** — they may rate-limit or change without
   notice; `auto` mode falls back to the next engine when one fails.
 - **Elevated windows** — if the target window runs as administrator, pasting may be blocked by

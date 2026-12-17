@@ -49,6 +49,14 @@
   <img src="docs/images/collapsed.png" alt="收起为标题栏" width="49%" />
 </p>
 
+## 平台支持
+
+| 平台 | 状态 | 说明 |
+| --- | --- | --- |
+| Windows 10 / 11（x64） | 支持 | [Releases](../../releases) 提供绿色版 zip 与安装版 exe；源码运行需 Python 3.13+。 |
+| macOS | 暂不支持 | 暂无 macOS 版本。输入层（`win_input.py`、`hotkey.py`、`autostart.py`、`shortcut.py`、`installer.py`）依赖 Win32 剪贴板、`SendInput`、`RegisterHotKey`、`.lnk` 快捷方式与 `.bat` 卸载器，需要重写 macOS 后端（NSPasteboard / CGEventTap + 辅助功能授权、LaunchAgents、签名公证的 `.app`）后才能支持，已列入 Roadmap。 |
+| Linux | 暂不支持 | 同样依赖 Windows 专属输入层，暂无计划。 |
+
 ## 快速开始
 
 ### 方式 A — 直接下载（推荐普通用户）
@@ -189,7 +197,7 @@ cc-input/
 
 ## 说明与限制
 
-- **仅支持 Windows**（全局热键、剪贴板上屏、光标位置均依赖 Win32 API）。
+- **仅支持 Windows** — 见[平台支持](#平台支持)。全局热键、剪贴板上屏、光标位置均依赖 Win32 API；macOS 与 Linux 暂不支持。
 - **免费翻译接口由第三方提供**，可能限流或变更；`auto` 模式会自动回退到下一个引擎。
 - **管理员权限窗口**：若目标窗口以管理员身份运行，Windows UIPI 可能阻止粘贴，此时请以相同权限运行 CC 输入法。
 - **默认名称**：默认快捷方式与可执行文件使用中文产品名 `CC输入法`，可通过 `shortcut.name`、`--shortcut-name` 自定义。
