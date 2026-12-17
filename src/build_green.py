@@ -114,24 +114,35 @@ USAGE_TEXT = """CC 输入法（绿色版）
   1. 双击本目录下的 CC输入法.exe；
   2. 系统托盘出现蓝色「CC」图标即启动成功（首次启动 Windows 可能提示防火墙，选择「允许」或直接关闭均可）；
   3. 按 F9 显示/隐藏浮窗，在浮窗里输入中文，右侧实时显示英文译文，Enter 上屏并发送；
-  4. 选中任意文字后按 F8 划词翻译，结果弹窗 6 秒后自动消失。
+  4. 选中任意文字后按 F8 划词翻译，结果弹窗 6 秒后自动消失；
+  5. 按 F10 语音输入：按一下开始录音（状态栏显示「● 聆听中 m:ss / m:ss」），再按一下结束并识别，
+     识别文本自动填入输入框并翻译（开启「自动发送」时译文直接上屏并回车）；
+     最长录音秒数由 config.json 的 speech 里配置的语音引擎 max_seconds 决定（需先配置语音引擎，见「三、配置」）。
 
 二·补、浮窗怎么用更顺手（不挡页面）
   - 浮窗默认只有两行输入区的紧凑高度，输入文字变多会自动增高，删减自动回落（最多 8 行）；
   - 标题栏按钮都是图标，鼠标悬停会显示名称：
-      地球图标 = 翻译语言（点开选 中文/English/日本語/韩语/马来语/菲律宾语 各方向）
+      地球图标 = 翻译语言（点开选 源语言/目标语言，18 种语言按首字母顺序排列，含阿拉伯语/印地语/土耳其语/孟加拉语）
+      笑脸图标 = 插入 Emoji 表情（笑脸 / 手势 / 爱心与庆祝 / 符号与日常 4 个分类）
       图钉图标 = 钉住（勾选后始终置顶；不勾选时点到浏览器会自动退到后面）
       箭头图标 = 收起 / 展开（收起后只剩一条标题栏，不挡页面）
+      时钟图标 = 历史记录（以前翻译过的文本，可搜索、重新填入原文并翻译、复制译文、删除/清空）
+      ☰ 图标  = 菜单（与托盘右键同一份菜单，含「语音输入」「历史记录…」「快捷键设置…」等）
       X 图标   = 关闭
-  - 点徽标「中文 ⇄ English」可一键反向；拖标题栏可移动窗口；
-  - 把鼠标移到窗口边框或四角，指针变成双向箭头时按住拖动即可调整大小。
+  - 点徽标「简体中文 ⇄ English」可一键反向；拖标题栏可移动窗口；
+  - 把鼠标移到窗口边框或四角，指针变成双向箭头时按住拖动即可调整大小；
+  - 阿拉伯语等从右向左书写的语言会自动右对齐显示。
 
 三、配置
   config.json 就在本目录（exe 旁边），改完保存即可生效（热键需重启程序）。
-  - float_hotkey / select_hotkey：浮窗 / 划词热键，默认 F9 / F8；
+  - float_hotkey / select_hotkey / voice_hotkey：浮窗 / 划词 / 语音输入热键，默认 F9 / F8 / F10；
   - source_lang / target_lang：翻译方向，默认 zh-CN -> en；
   - engine：auto（默认，自动回退）/ caiyun / mymemory / google / openai；
-  - 使用 OpenAI 兼容接口：填 openai.base_url / api_key / model。
+  - 使用 OpenAI 兼容接口：填 openai.base_url / api_key / model；
+  - 语音输入（可选）：填 speech.openai.base_url / api_key / model（默认 https://api.openai.com/v1、whisper-1），
+    也可在 speech.custom_engines 里添加其它 OpenAI 兼容或通用 HTTP 语音引擎；
+    speech.openai.max_seconds 为单次最长录音秒数（5~300，默认 60）。
+  - 翻译历史记录保存在本目录的 history.json（最多 100 条，删除该文件即清空历史）。
 
 四、开机自启动
   右键托盘图标 -> 勾选「开机自启动（启动文件夹快捷方式）」。
@@ -165,25 +176,40 @@ USAGE_TEXT_EN = """CC Input (Portable Edition)
      translation appears on the right in real time. Press Enter to paste it and send.
   4) Select any text and press F8 to translate the selection; the popup closes by itself
      after 6 seconds.
+  5) Press F10 for voice input: press once to record (the status bar shows a live timer),
+     press again to stop and recognize; the recognized text is filled in and translated
+     (with auto-send on, the translation is pasted with Enter). The longest recording is
+     set by the speech engine's max_seconds in config.json (configure speech first, see
+     section 4).
 
 3. Floating window tips (stays out of your way)
   - Starts at a compact two-line height; grows as you type more lines and shrinks back
     when you delete (up to 8 lines).
   - Title-bar buttons are icons; hover to see their names:
-      Globe   = translation language (pick any direction among 6 languages)
+      Globe   = translation language (18 languages listed A-Z, incl. Arabic / Hindi / Turkish / Bengali)
+      Smiley  = insert emoji (Smileys / Gestures / Hearts & celebration / Symbols & everyday)
       Pin     = pin on top (when unpinned, CC steps behind your browser automatically)
       Chevron = collapse to / expand from the title bar
+      Clock   = translation history (search, refill and retranslate, copy, delete, clear all)
+      Menu    = same menu as the tray icon (Voice Input, History..., Hotkey Settings...)
       X       = close
-  - Click the "中文 ⇄ English" badge to swap source / target language instantly.
+  - Click the "Chinese (Simplified) ⇄ English" badge to swap source / target language instantly.
   - Drag the title bar to move the window; drag any border or corner to resize.
+  - Right-to-left languages such as Arabic are right-aligned automatically.
 
 4. Configuration
   config.json sits next to the exe. Edit and save; hotkeys take effect after a restart.
-  - float_hotkey / select_hotkey : hotkeys, default F9 / F8
+  - float_hotkey / select_hotkey / voice_hotkey : hotkeys, default F9 / F8 / F10
   - source_lang / target_lang     : translation direction, default zh-CN -> en
   - engine                        : auto (default, smart fallback) / caiyun / mymemory / google / openai
   - ui.lang                       : auto (default, follow system) / zh / en  (interface language)
   - OpenAI-compatible engine      : fill openai.base_url / api_key / model
+  - Voice input (optional)        : fill speech.openai.base_url / api_key / model
+    (default https://api.openai.com/v1, whisper-1), or add other OpenAI-compatible / generic
+    HTTP speech engines under speech.custom_engines. speech.openai.max_seconds sets the longest
+    recording in seconds (5-300, default 60).
+  - Translation history is saved to history.json next to the exe (up to 100 entries;
+    delete the file to reset).
 
 5. Launch at startup
   Right-click the tray icon -> "Launch at Startup (Startup folder shortcut)".

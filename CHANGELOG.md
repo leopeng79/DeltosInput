@@ -6,6 +6,68 @@ this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-17
+
+Voice input, four new languages with RTL support, translation history, an emoji panel, and
+alphabetically sorted language menus.
+
+### Added
+
+- **Voice input (`F10`)** — press `F10` to start recording (the status bar shows a live timer,
+  `● Listening m:ss / m:ss — press F10 to stop`), press again to stop and recognize; the
+  recognized text is filled into the input box and translated immediately. With `auto_send` on
+  (default) the translation is pasted into the target window and Enter is sent. Enter is ignored
+  while recording, Esc cancels recording / recognition and discards the result. Audio is captured
+  as 16 kHz / 16-bit / mono WAV through the built-in Windows `winmm` (`waveIn`, ctypes) — no
+  extra dependencies. The longest recording is determined by the speech engine's `max_seconds`
+  (5–300 s, default 60) and stops automatically at the limit.
+- **Speech recognition engines** — new `speech` section in `config.json`: a built-in
+  OpenAI-compatible `/audio/transcriptions` engine (`speech.openai`: OpenAI, Groq, SiliconFlow,
+  local whisper servers — localhost needs no API key) plus any number of `speech.custom_engines`
+  (`type = openai` or `generic` multipart HTTP with custom headers, form fields, file field and
+  response path). Preferred engine selection, automatic fallback, recognition language hint
+  mapped from the source language, and dedicated error messages.
+- **Four new languages: Arabic (`ar`), Hindi (`hi`), Turkish (`tr`), Bengali (`bn`)** — 18
+  languages and 306 translation directions in total; system default-direction detection (Windows
+  LANGID and locale) covers them too. **Right-to-left support**: with Arabic as source or target
+  the input box / preview pane is right-aligned automatically (`engines.RTL_LANGUAGES` /
+  `is_rtl()`).
+- **Language menus sorted alphabetically** — the source / target language menus (floating window
+  and tray menu) list languages A–Z by English name, identically in both interface languages
+  (`engines.LANGUAGE_MENU_ORDER`).
+- **Translation history** — every successful translation (floating window and selection
+  translation) is saved to `history.json` next to `config.json` (UTF-8, atomic writes, deduped by
+  text + direction, capped at 100 entries, corrupt files tolerated). Open it from the menu
+  (**History…**) or the new clock icon in the title bar: search source / translation,
+  double-click or **Use Original** to refill and retranslate, **Copy Translation**, **Delete**,
+  **Clear All**.
+- **Emoji panel** — a new smiley button in the title bar opens a popup with 4 categories
+  (Smileys, Gestures, Hearts & celebration, Symbols & everyday) × 24 full-color emoji in an
+  8-column grid; clicking inserts the emoji at the cursor and triggers translation. Emoji are
+  preserved through translation (verified with Caiyun, MyMemory and Google).
+- **Third configurable hotkey** — `voice_hotkey` (default `F10`, fallback chain
+  `F5 → Ctrl+Alt+V`). The Hotkey Settings dialog now has three rows (window `F9`, selection `F8`,
+  voice `F10`) with duplicate detection and reset; the tray tooltip, startup notification, help
+  and about dialog show all three keys.
+
+### Changed
+
+- Tray menu: new **Voice Input (F10)** and **History…** entries.
+- Floating window title bar: new emoji (smiley) and history (clock) icon buttons with tooltips;
+  theme switching refreshes their icons and the emoji panel style; new `themes.emoji_qss()` and
+  history dialog styles.
+- `config.json`: new `voice_hotkey` and `speech` defaults (existing configs are completed
+  automatically on load).
+- Chinese / English UI strings, help text and documentation updated for voice input, history,
+  emoji and the 18 languages; placeholder fitting now covers all 306 directions.
+
+### Fixed
+
+- Changing text alignment for RTL languages no longer emits `textChanged` and retriggers
+  translation (signals are blocked while applying alignment).
+- Voice input with identical source and target languages pastes the recognized text directly
+  instead of leaving auto-send armed for a later translation.
+
 ## [0.3.1] - 2026-12-17
 
 Default Apple-style interface with frosted-glass menus, system-aware default direction, an
@@ -227,6 +289,7 @@ First public release.
 - **English and Chinese docs** — `README.md`, `README.zh-CN.md`, and `docs/DEVELOPMENT.zh-CN.md`
   (detailed developer notes).
 
+[0.4.0]: https://github.com/leopeng79/cc-input/releases/tag/v0.4.0
 [0.3.1]: https://github.com/leopeng79/cc-input/releases/tag/v0.3.1
 [0.3.0]: https://github.com/leopeng79/cc-input/releases/tag/v0.3.0
 [0.2.0]: https://github.com/leopeng79/cc-input/releases/tag/v0.2.0

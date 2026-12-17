@@ -34,7 +34,7 @@ CJK_PATTERN = re.compile(r"[\u4e00-\u9fff]")
 # 语言注册表（新增语言：在 LANGUAGES 加一行，再在 i18n._LANG_NAMES 补中英文显示名）
 # ---------------------------------------------------------------------------
 #: 语言注册表：应用层语言代码 -> 英文名（OpenAI 提示词与顺序遍历使用）
-#: 共 14 种语言；任意两种不同语言之间均可互译（共 14×13 = 182 个方向），
+#: 共 18 种语言；任意两种不同语言之间均可互译（共 18×17 = 306 个方向），
 #: 能力受限的引擎由 :meth:`BaseEngine.supports` 跳过、自动回退到下一个引擎
 #: （彩云仅支持 zh-CN / en / ja / ko 之间的互译）。
 LANGUAGES: Dict[str, str] = {
@@ -52,7 +52,32 @@ LANGUAGES: Dict[str, str] = {
     "de": "German",
     "es": "Spanish",
     "pt": "Portuguese",
+    "ar": "Arabic",
+    "hi": "Hindi",
+    "tr": "Turkish",
+    "bn": "Bengali",
 }
+
+#: 语言菜单的展示顺序：按英文语言名首字母（A–Z）排序；界面显示名随界面语言变化，
+#: 但排列顺序始终一致（阿拉伯语 / 孟加拉语 / 简体中文 / 繁體中文 / English / … / 越南语）
+LANGUAGE_MENU_ORDER: Tuple[str, ...] = tuple(
+    sorted(LANGUAGES, key=lambda code: (LANGUAGES[code].lower(), code))
+)
+
+#: 从右到左书写的语言（RTL）：浮窗输入框与译文预览按右对齐显示
+RTL_LANGUAGES = frozenset({"ar"})
+
+
+def is_rtl(code: str) -> bool:
+    """判断语言代码是否为从右到左（RTL）书写。
+
+    Args:
+        code: 应用层语言代码，例如 ``ar`` / ``en``。
+
+    Returns:
+        是 RTL 语言返回 True。
+    """
+    return code in RTL_LANGUAGES
 
 #: 语言方向分隔符（菜单项文案，例如「中文 → English」）
 PAIR_ARROW = " → "
@@ -142,7 +167,7 @@ CACHE_MAX_SIZE = 200
 RETRY_BACKOFF_SECONDS = 0.6
 
 #: 应用版本号（唯一来源：User-Agent、关于框、--version 均取自这里）
-APP_VERSION = "0.3.1"
+APP_VERSION = "0.4.0"
 
 USER_AGENT = (
     "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
@@ -1336,7 +1361,7 @@ def translate_with_fallback(
 
     Args:
         text: 原文。
-        src: 源语言（见 :data:`LANGUAGES` 的 14 种语言代码，或 ``auto``）。
+        src: 源语言（见 :data:`LANGUAGES` 的 18 种语言代码，或 ``auto``）。
         tgt: 目标语言。
         preferred: 优先引擎 key 或 ``auto``。
 

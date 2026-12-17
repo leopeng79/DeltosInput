@@ -772,6 +772,41 @@ QPushButton#primaryButton:pressed {
     background: %(primary_press)s;
     border-color: %(primary_press)s;
 }
+QLineEdit#historySearch {
+    color: %(field_text)s;
+    background: %(field_bg)s;
+    border: 1px solid %(field_border)s;
+    border-radius: %(radius)spx;
+    padding: 6px 10px;
+    font-size: 13px;
+}
+QLineEdit#historySearch:focus { border-color: %(accent)s; }
+QLabel#historyCount, QLabel#historyEmpty {
+    color: %(muted)s;
+    font-size: 12px;
+}
+QListWidget#historyList {
+    color: %(text)s;
+    background: %(field_bg)s;
+    border: 1px solid %(border)s;
+    border-radius: %(radius)spx;
+    padding: 4px;
+    font-size: 13px;
+    outline: 0;
+}
+QListWidget#historyList::item {
+    padding: 8px 10px;
+    border-radius: %(radius)spx;
+    border-bottom: 1px solid %(border)s;
+}
+QListWidget#historyList::item:hover {
+    background: %(badge_bg)s;
+    color: %(badge_text)s;
+}
+QListWidget#historyList::item:selected {
+    background: %(badge_bg)s;
+    color: %(badge_text)s;
+}
 """
         % {
             "bg": p["bg"],
@@ -806,3 +841,74 @@ def dialog_qss(name: str) -> str:
         可直接传给 ``QDialog.setStyleSheet`` 的 QSS 字符串。
     """
     return _dialog_qss_resolved(resolve(name))
+
+
+@lru_cache(maxsize=32)
+def _emoji_qss_resolved(resolved: str) -> str:
+    """生成 Emoji 表情选择面板的样式表（按已解析调色板名缓存）。"""
+    p = _palette_resolved(resolved)
+    radius = max(0, int(p["radius"]) - 2)
+    return (
+        """
+QFrame#emojiPanel {
+    background: transparent;
+}
+QFrame#emojiCard {
+    background: %(bg)s;
+    border: 1px solid %(border)s;
+    border-radius: %(radius)spx;
+}
+QLabel#emojiTitle {
+    color: %(title)s;
+    font-size: 12px;
+    font-weight: 600;
+}
+QPushButton#emojiTab {
+    background: transparent;
+    border: 1px solid transparent;
+    border-radius: %(radius)spx;
+    padding: 0px;
+}
+QPushButton#emojiTab:hover {
+    background: %(field_bg)s;
+    border-color: %(border)s;
+}
+QPushButton#emojiTab:checked {
+    background: %(badge_bg)s;
+    border-color: %(accent)s;
+}
+QPushButton#emojiBtn {
+    background: transparent;
+    border: none;
+    border-radius: %(radius)spx;
+    padding: 0px;
+}
+QPushButton#emojiBtn:hover {
+    background: %(field_bg)s;
+}
+QPushButton#emojiBtn:pressed {
+    background: %(badge_bg)s;
+}
+"""
+        % {
+            "bg": p["bg"],
+            "title": p["title"],
+            "border": p["border"],
+            "accent": p["accent"],
+            "field_bg": p["field_bg"],
+            "badge_bg": p["badge_bg"],
+            "radius": radius,
+        }
+    )
+
+
+def emoji_qss(name: str) -> str:
+    """生成 Emoji 表情选择面板的样式表，跟随当前界面风格。
+
+    Args:
+        name: 风格名，见 :data:`THEME_ORDER`。
+
+    Returns:
+        可直接传给 ``QFrame.setStyleSheet`` 的 QSS 字符串。
+    """
+    return _emoji_qss_resolved(resolve(name))

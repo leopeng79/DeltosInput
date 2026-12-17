@@ -204,7 +204,7 @@ def test_controller_switches_ui_language_live_and_persists(qapp, gui_cfg):
         assert "Chinese (Simplified)" in src_texts and "Chinese (Traditional)" in src_texts
         assert "Portuguese" in tgt_texts and "Vietnamese" in tgt_texts
         # 托盘 tooltip
-        assert controller._tray.toolTip() == "CC Input (F9 / F8)"
+        assert controller._tray.toolTip() == "CC Input (F9 window / F8 selection / F10 voice)"
         # 浮窗与弹窗
         assert controller.float_window.windowTitle() == "CC · Write & Translate"
         assert controller.float_window._status.text() == "Ready"
@@ -228,7 +228,7 @@ def test_controller_switches_ui_language_live_and_persists(qapp, gui_cfg):
         assert controller.float_window.windowTitle() == "CC · 边写边译"
         assert controller.float_window._status.text() == "就绪"
         assert controller.popup.windowTitle() == "划词翻译"
-        assert controller._tray.toolTip() == "CC 输入法（F9 / F8）"
+        assert controller._tray.toolTip() == "CC 输入法（F9 浮窗 / F8 划词 / F10 语音）"
 
         # 非法值回退为 auto（跟随系统，不抛异常）
         controller.apply_ui_language("xx")

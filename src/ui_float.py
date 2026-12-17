@@ -65,9 +65,12 @@ from PySide6.QtWidgets import (
 
 import config
 import engines
+import history
 import i18n
 import menu_glass
+import speech
 import themes
+import ui_emoji
 import win_input
 
 
@@ -159,8 +162,9 @@ def _paint_icon(kind: str, color: str) -> QPixmap:
     """用 QPainter 画一个 16x16 线性图标（2x 超采样，高分屏清晰）。
 
     Args:
-        kind: 图标类型：``globe``（语言）/ ``pin``（钉住）/ ``chevron_up``（收起）/
-            ``chevron_down``（展开）/ ``menu``（菜单）/ ``close``（关闭）。
+        kind: 图标类型：``globe``（语言）/ ``emoji``（表情）/ ``pin``（钉住）/
+            ``chevron_up``（收起）/ ``chevron_down``（展开）/ ``history``（历史记录）/
+            ``menu``（菜单）/ ``close``（关闭）。
         color: 线条颜色，例如 ``#6B7280``。
 
     Returns:
@@ -205,6 +209,28 @@ def _paint_icon(kind: str, color: str) -> QPixmap:
         painter.drawPolyline([QPointF(4.0, 10.0), QPointF(8.0, 6.0), QPointF(12.0, 10.0)])
     elif kind == "chevron_down":
         painter.drawPolyline([QPointF(4.0, 6.0), QPointF(8.0, 10.0), QPointF(12.0, 6.0)])
+    elif kind == "emoji":
+        # 笑脸：外圆 + 两只点状眼睛 + 上扬嘴角
+        painter.drawEllipse(QRectF(1.8, 1.8, s - 3.6, s - 3.6))
+        painter.setBrush(QColor(color))
+        painter.setPen(Qt.PenStyle.NoPen)
+        painter.drawEllipse(QRectF(5.3, 5.6, 1.9, 1.9))
+        painter.drawEllipse(QRectF(8.8, 5.6, 1.9, 1.9))
+        painter.setBrush(Qt.BrushStyle.NoBrush)
+        painter.setPen(pen)
+        painter.drawPolyline(
+            [
+                QPointF(4.9, 9.3),
+                QPointF(6.4, 10.9),
+                QPointF(8.0, 11.3),
+                QPointF(9.6, 10.9),
+                QPointF(11.1, 9.3),
+            ]
+        )
+    elif kind == "history":
+        # 历史记录：时钟（外圆 + 时针分针）
+        painter.drawEllipse(QRectF(1.8, 1.8, s - 3.6, s - 3.6))
+        painter.drawPolyline([QPointF(8.0, 4.2), QPointF(8.0, 8.2), QPointF(10.8, 9.8)])
     elif kind == "menu":
         # 菜单（三条横线）
         for y in (4.0, 8.0, 12.0):
@@ -300,6 +326,16 @@ class _TranslateBridge(QObject):
 
     Signals:
         done: ``(generation, TranslateResult | None, 错误描述)``。
+    """
+
+    done = Signal(int, object, str)
+
+
+class _VoiceBridge(QObject):
+    """把语音识别线程的结果转投主线程。
+
+    Signals:
+        done: ``(generation, SpeechResult 或 None, 错误文案)``。
     """
 
     done = Signal(int, object, str)
@@ -406,7 +442,12 @@ class FloatWindow(QWidget):
     Args:
         cfg: 配置字典（与 main.py 共享同一对象，修改后会写回 config.json）。
         parent: 父窗口，浮窗通常为顶层窗口，传 None。
+
+    Signals:
+        history_requested: 点击标题栏「历史记录」按钮，请求打开历史记录对话框。
     """
+
+    history_requested = Signal()
 
     def __init__(self, cfg: Dict[str, Any], parent: Optional[QWidget] = None) -> None:
         super().__init__(parent)
@@ -446,6 +487,18 @@ class FloatWindow(QWidget):
 
         self._bridge = _TranslateBridge(self)
         self._bridge.done.connect(self._on_translate_done)
+
+        # 语音输入状态：idle（空闲）/ recording（录音中）/ recognizing（识别中）
+        self._voice_state: str = "idle"
+        self._recorder: Any = None
+        self._voice_max_seconds: int = 0
+        self._voice_generation: int = 0
+        self._voice_auto_send: bool = False
+        self._voice_bridge = _VoiceBridge(self)
+        self._voice_bridge.done.connect(self._on_voice_done)
+        self._voice_timer = QTimer(self)
+        self._voice_timer.setInterval(100)
+        self._voice_timer.timeout.connect(self._tick_voice)
 
         self._debounce = QTimer(self)
         self._debounce.setSingleShot(True)
@@ -539,7 +592,7 @@ class FloatWindow(QWidget):
         self._lang_menu = QMenu(self)
         self._lang_src_menu = self._lang_menu.addMenu(i18n.t("menu.src_lang"))
         self._lang_tgt_menu = self._lang_menu.addMenu(i18n.t("menu.tgt_lang"))
-        for code in engines.LANGUAGES:
+        for code in engines.LANGUAGE_MENU_ORDER:
             for menu, store in ((self._lang_src_menu, self._src_actions), (self._lang_tgt_menu, self._tgt_actions)):
                 action = menu.addAction(i18n.lang_name(code))
                 action.setCheckable(True)
@@ -552,6 +605,13 @@ class FloatWindow(QWidget):
         # 语言菜单及其「源语言 / 目标语言」子菜单使用毛玻璃效果
         menu_glass.install(self._lang_menu, lambda: self._theme)
         self._lang_btn.setMenu(self._lang_menu)
+
+        # Emoji 表情：笑脸图标按钮，点开表情面板，点击表情插入输入框光标处
+        self._emoji_btn = _make_icon_button(card, "emoji", i18n.t("float.tip.emoji"), colors)
+        self._icon_buttons["emoji"] = self._emoji_btn
+        self._emoji_panel = ui_emoji.EmojiPanel(self._theme, self)
+        self._emoji_panel.emoji_chosen.connect(self._insert_emoji)
+        self._emoji_btn.clicked.connect(self._on_emoji_clicked)
 
         # 钉住（始终置顶）：图钉图标，勾选后变蓝
         self._pin_btn = _make_icon_button(
@@ -590,6 +650,11 @@ class FloatWindow(QWidget):
         self._icon_buttons["close"] = self._close_btn
         self._close_btn.clicked.connect(self._on_cancel)
 
+        # 历史记录：时钟图标按钮，点开历史记录对话框（由主程序弹出）
+        self._history_btn = _make_icon_button(card, "history", i18n.t("float.tip.history"), colors)
+        self._icon_buttons["history"] = self._history_btn
+        self._history_btn.clicked.connect(self.history_requested.emit)
+
         # 菜单：三条横线图标，点开与托盘共用的菜单（常用操作 / 翻译设置 / 快捷键…）
         self._menu_btn = _make_icon_button(card, "menu", i18n.t("float.tip.menu"), colors)
         self._icon_buttons["menu"] = self._menu_btn
@@ -598,10 +663,12 @@ class FloatWindow(QWidget):
         title_bar.addWidget(self._title_label)
         title_bar.addWidget(self._lang_badge)
         title_bar.addWidget(self._lang_btn)
+        title_bar.addWidget(self._emoji_btn)
         title_bar.addStretch(1)
         title_bar.addWidget(self._pin_btn)
         title_bar.addWidget(self._collapse_btn)
         title_bar.addWidget(self._engine_combo)
+        title_bar.addWidget(self._history_btn)
         title_bar.addWidget(self._menu_btn)
         title_bar.addWidget(self._close_btn)
         self._title_bar = title_bar
@@ -1009,6 +1076,8 @@ class FloatWindow(QWidget):
         Args:
             target_hwnd: 上屏时要恢复焦点的目标窗口句柄。
         """
+        if self._voice_state != "idle":
+            self.cancel_voice()
         self._target_hwnd = int(target_hwnd or 0)
         self._generation += 1
         self._debounce.stop()
@@ -1074,10 +1143,14 @@ class FloatWindow(QWidget):
         if hasattr(self, "_lang_menu"):
             menu_glass.refresh_style(self._lang_menu, self._theme)
         self._refresh_icon("globe", "globe")
+        self._refresh_icon("emoji", "emoji")
         self._refresh_icon("pin", "pin")
         self._refresh_icon("chevron", "chevron_down" if self._collapsed else "chevron_up")
+        self._refresh_icon("history", "history")
         self._refresh_icon("menu", "menu")
         self._refresh_icon("close", "close")
+        if hasattr(self, "_emoji_panel"):
+            self._emoji_panel.apply_theme(self._theme)
         self._status.setStyleSheet(
             "color: %s;" % themes.status_color(self._theme, self._status_error)
         )
@@ -1113,8 +1186,39 @@ class FloatWindow(QWidget):
         self._lang_badge.setText(engines.badge_label(source_lang, target_lang))
         self._lang_badge.setMinimumWidth(self._lang_badge.sizeHint().width())
         self._refresh_placeholders()
+        self._apply_text_direction()
         self._sync_lang_menu()
         self._ensure_min_width()
+
+    def _apply_text_direction(self) -> None:
+        """按当前翻译方向设置输入框 / 预览区对齐：阿拉伯语等 RTL 语言右对齐，其余左对齐。"""
+        input_edit = getattr(self, "_input_edit", None)
+        preview = getattr(self, "_preview", None)
+        if input_edit is None or preview is None:
+            return
+        source_lang, target_lang = self._lang_pair()
+        self._set_edit_alignment(
+            input_edit,
+            Qt.AlignmentFlag.AlignRight if engines.is_rtl(source_lang) else Qt.AlignmentFlag.AlignLeft,
+        )
+        self._set_edit_alignment(
+            preview,
+            Qt.AlignmentFlag.AlignRight if engines.is_rtl(target_lang) else Qt.AlignmentFlag.AlignLeft,
+        )
+
+    @staticmethod
+    def _set_edit_alignment(edit: Any, alignment: Any) -> None:
+        """设置文本对齐，同时屏蔽信号（setAlignment 会触发 textChanged 导致重复翻译）。
+
+        Args:
+            edit: QPlainTextEdit 实例。
+            alignment: Qt 对齐标志。
+        """
+        blocked = edit.blockSignals(True)
+        try:
+            edit.setAlignment(alignment)
+        finally:
+            edit.blockSignals(blocked)
 
     def _sync_lang_menu(self) -> None:
         """同步「语言 ▾」菜单的勾选状态到当前源语言 / 目标语言。"""
@@ -1233,13 +1337,18 @@ class FloatWindow(QWidget):
         self._title_label.setText(i18n.t("app.title"))
         self._lang_badge.setToolTip(i18n.t("float.tip.badge"))
         self._lang_btn.setToolTip(i18n.t("float.tip.lang"))
+        self._emoji_btn.setToolTip(i18n.t("float.tip.emoji"))
         self._pin_btn.setToolTip(i18n.t("float.tip.pin"))
+        self._history_btn.setToolTip(i18n.t("float.tip.history"))
         self._menu_btn.setToolTip(i18n.t("float.tip.menu"))
         self._collapse_btn.setToolTip(
             i18n.t("float.tip.expand") if self._collapsed else i18n.t("float.tip.collapse")
         )
         self._close_btn.setToolTip(i18n.t("float.tip.close"))
-        self._hint_label.setText(i18n.t("float.hint"))
+        if self._voice_state == "recording":
+            self._hint_label.setText(i18n.t("voice.hint", key=self._voice_hotkey_label()))
+        else:
+            self._hint_label.setText(i18n.t("float.hint"))
         for index in range(self._engine_combo.count()):
             key = str(self._engine_combo.itemData(index) or "")
             self._engine_combo.setItemText(index, _engine_item_text(key))
@@ -1251,6 +1360,8 @@ class FloatWindow(QWidget):
             action.setText(i18n.lang_name(code))
         self._preview_placeholder_full = i18n.t("float.placeholder.preview")
         self._engine_combo.setToolTip(i18n.t("float.tip.engine"))
+        if hasattr(self, "_emoji_panel"):
+            self._emoji_panel.retranslate()
         self.refresh_lang_badge()
         self._update_placeholder_fit()
         if not self._inflight and not self._translated_text:
@@ -1274,6 +1385,53 @@ class FloatWindow(QWidget):
         corner = btn.mapToGlobal(QPoint(btn.width(), btn.height() + 4))
         hint = menu.sizeHint()
         menu.popup(QPoint(corner.x() - hint.width(), corner.y()))
+
+    def _on_emoji_clicked(self) -> None:
+        """标题栏 Emoji 按钮：在按钮下方弹出 / 收起表情面板。"""
+        panel = self._emoji_panel
+        if panel.isVisible():
+            panel.hide()
+            return
+        panel.retranslate()
+        panel.apply_theme(self._theme)
+        panel.show_under(self._emoji_btn)
+
+    def _insert_emoji(self, emoji: str) -> None:
+        """把选中的表情插入输入框光标处（插入后触发翻译防抖）。
+
+        Args:
+            emoji: 单个 emoji 字符串。
+        """
+        if not emoji:
+            return
+        cursor = self._input_edit.textCursor()
+        cursor.insertText(emoji)
+        self._input_edit.setTextCursor(cursor)
+        self._input_edit.setFocus()
+
+    def recall_history(self, entry: Dict[str, Any]) -> None:
+        """把一条历史记录重新填入浮窗：必要时切换语言方向，并立即重新翻译。
+
+        Args:
+            entry: 历史记录字典（见 :mod:`history`），至少包含 ``text`` / ``src`` / ``tgt``。
+        """
+        text = str(entry.get("text", "") or "")
+        if not text.strip():
+            return
+        src = str(entry.get("src", "") or "")
+        tgt = str(entry.get("tgt", "") or "")
+        if (
+            src in engines.LANGUAGES
+            and tgt in engines.LANGUAGES
+            and src != tgt
+            and (src, tgt) != self._lang_pair()
+        ):
+            self.set_language_pair(src, tgt)
+        self._debounce.stop()
+        self._input_edit.setPlainText(text)
+        self._fit_body()
+        self._debounce.stop()
+        self._start_translate(text)
 
     # -- 内部逻辑 ---------------------------------------------------------
     def _current_engine_key(self) -> str:
@@ -1350,7 +1508,13 @@ class FloatWindow(QWidget):
             self._inflight = False
             self._translated_text = text
             self._preview.setPlainText(text)
+            self._apply_text_direction()
             self._set_status(i18n.t("float.status.same_lang"))
+            if self._voice_auto_send:
+                # 语音输入且源/目标语言相同：无需翻译，直接按自动发送设置上屏
+                self._voice_auto_send = False
+                if text.strip():
+                    self._send_to_screen(text, True)
             return
 
         preferred = self._current_engine_key()
@@ -1409,9 +1573,31 @@ class FloatWindow(QWidget):
         if result.text != self._translated_text:
             self._translated_text = result.text
             self._preview.setPlainText(result.text)
+            self._apply_text_direction()
         self._set_status(
             "%s · %.1fs" % (result.engine_label, result.elapsed_ms / 1000.0)
         )
+        self._record_history(result)
+        if self._voice_auto_send:
+            # 语音输入流程：识别文本翻译完成后按「自动发送」设置直接上屏（并回车）
+            self._voice_auto_send = False
+            if result.text.strip():
+                self._send_to_screen(result.text, True)
+
+    def _record_history(self, result: engines.TranslateResult) -> None:
+        """把本次成功翻译写入历史记录（失败不影响界面）。
+
+        Args:
+            result: 翻译结果。
+        """
+        text = self._input_edit.toPlainText()
+        if not text.strip() or not result.text.strip():
+            return
+        source_lang, target_lang = self._lang_pair()
+        try:
+            history.record(text, result.text, source_lang, target_lang, result.engine_key)
+        except Exception:  # noqa: BLE001 - 历史记录失败不能影响翻译展示
+            pass
 
     def _on_translate_done(self, generation: int, result: object, error: str) -> None:
         """主线程：处理翻译结果（generation 不匹配直接丢弃）。
@@ -1426,6 +1612,7 @@ class FloatWindow(QWidget):
         self._inflight = False
         if error:
             self._translated_text = ""
+            self._voice_auto_send = False
             self._preview.clear()
             self._set_status(i18n.t("float.status.failed", error=error), error=True)
             return
@@ -1453,6 +1640,8 @@ class FloatWindow(QWidget):
         Args:
             auto_enter: True 表示粘贴后发送回车。
         """
+        if self._voice_state == "recording":
+            return
         text = self._input_edit.toPlainText().strip()
         if not text:
             return
@@ -1485,11 +1674,187 @@ class FloatWindow(QWidget):
         thread.start()
 
     def _on_cancel(self) -> None:
-        """Esc / 关闭按钮：取消在途请求并隐藏浮窗。"""
+        """Esc / 关闭按钮：取消在途请求（含语音录音 / 识别）并隐藏浮窗。"""
+        if self._voice_state != "idle":
+            self.cancel_voice()
         self._generation += 1
         self._debounce.stop()
         self.hide()
         self._set_status(i18n.t("float.status.ready"))
+
+    # -- 语音输入 ---------------------------------------------------------
+    def voice_state(self) -> str:
+        """当前语音输入状态：``idle``（空闲）/ ``recording``（录音中）/ ``recognizing``（识别中）。"""
+        return self._voice_state
+
+    def _voice_engine_preferred(self) -> str:
+        """读取配置里的首选语音引擎（auto 或具体 key）。"""
+        speech_cfg = self._cfg.get("speech")
+        if isinstance(speech_cfg, dict):
+            return str(speech_cfg.get("engine", "auto") or "auto")
+        return "auto"
+
+    def _voice_hotkey_label(self) -> str:
+        """读取配置里的语音输入热键（用于状态栏提示）。"""
+        return str(self._cfg.get("voice_hotkey", "F10") or "F10")
+
+    @staticmethod
+    def _fmt_seconds(seconds: float) -> str:
+        """把秒数格式化为 ``m:ss``。"""
+        total = max(0, int(seconds))
+        return "%d:%02d" % (total // 60, total % 60)
+
+    def toggle_voice(self, target_hwnd: int = 0) -> None:
+        """语音输入热键 / 菜单：空闲时开始录音，录音中再按一次结束并识别，识别中忽略。
+
+        Args:
+            target_hwnd: 开始录音时的前台窗口句柄（识别完成后把译文上屏到该窗口）。
+        """
+        if self._voice_state == "idle":
+            self.start_voice(target_hwnd)
+        elif self._voice_state == "recording":
+            self.stop_voice()
+
+    def start_voice(self, target_hwnd: int = 0) -> bool:
+        """开始语音输入：显示浮窗并录音；最长录音秒数由语音引擎的 ``max_seconds`` 决定。
+
+        Args:
+            target_hwnd: 上屏目标窗口句柄。
+
+        Returns:
+            成功开始录音返回 True；未配置语音引擎或麦克风不可用返回 False（状态栏给出原因）。
+        """
+        if self._voice_state != "idle":
+            return False
+        preferred = self._voice_engine_preferred()
+        max_seconds = speech.max_record_seconds(preferred)
+        if max_seconds <= 0:
+            if not self.isVisible():
+                self.activate(target_hwnd)
+            self._set_status(i18n.t("voice.err.not_configured"), error=True)
+            return False
+        if not self.isVisible() or target_hwnd:
+            self.activate(target_hwnd)
+        elif self._collapsed:
+            self.set_collapsed(False)
+        recorder = speech.AudioRecorder()
+        try:
+            recorder.start(max_seconds=max_seconds)
+        except speech.SpeechError as exc:
+            self._set_status(str(exc), error=True)
+            return False
+        self._recorder = recorder
+        self._voice_max_seconds = int(max_seconds)
+        self._voice_state = "recording"
+        self._voice_auto_send = False
+        self._hint_label.setText(i18n.t("voice.hint", key=self._voice_hotkey_label()))
+        self._voice_timer.start()
+        self._tick_voice()
+        return True
+
+    def _tick_voice(self) -> None:
+        """录音计时刷新：更新状态栏计时；达到语音引擎上限时自动结束并识别。"""
+        if self._voice_state != "recording" or self._recorder is None:
+            self._voice_timer.stop()
+            return
+        elapsed = float(self._recorder.elapsed())
+        max_seconds = max(1, self._voice_max_seconds)
+        if elapsed >= max_seconds:
+            self.stop_voice()
+            return
+        self._set_status(
+            i18n.t(
+                "voice.status.recording",
+                elapsed=self._fmt_seconds(elapsed),
+                max=self._fmt_seconds(max_seconds),
+                key=self._voice_hotkey_label(),
+            )
+        )
+
+    def stop_voice(self) -> None:
+        """结束录音并把 WAV 交给语音引擎识别（在全局线程池执行，结果回主线程）。"""
+        if self._voice_state != "recording":
+            return
+        self._voice_timer.stop()
+        recorder = self._recorder
+        self._recorder = None
+        self._voice_state = "idle"
+        wav = b""
+        if recorder is not None:
+            try:
+                wav = recorder.stop()
+            except Exception as exc:  # noqa: BLE001 - 录音收尾失败要给出提示
+                self._restore_hint()
+                self._set_status(str(exc) or exc.__class__.__name__, error=True)
+                return
+        self._restore_hint()
+        if not wav or len(wav) <= 44:
+            self._set_status(i18n.t("voice.err.no_audio"), error=True)
+            return
+        self._voice_state = "recognizing"
+        self._voice_generation += 1
+        generation = self._voice_generation
+        self._set_status(i18n.t("voice.status.recognizing"))
+        source_lang, _target_lang = self._lang_pair()
+        language = speech.language_for(source_lang)
+        preferred = self._voice_engine_preferred()
+        QThreadPool.globalInstance().start(
+            PoolTask(lambda: self._voice_worker(generation, wav, preferred, language))
+        )
+
+    def _voice_worker(self, generation: int, wav: bytes, preferred: str, language: str) -> None:
+        """线程池任务：调用语音识别并把结果投递回主线程。"""
+        if generation != self._voice_generation:
+            return
+        try:
+            result = speech.transcribe(wav, preferred, language)
+        except Exception as exc:  # noqa: BLE001 - 识别失败要在状态栏反馈
+            self._voice_bridge.done.emit(generation, None, str(exc) or exc.__class__.__name__)
+            return
+        self._voice_bridge.done.emit(generation, result, "")
+
+    def _on_voice_done(self, generation: int, result: object, error: str) -> None:
+        """主线程：处理语音识别结果 → 填入输入框 → 立即翻译（自动发送开启时上屏）。"""
+        if generation != self._voice_generation:
+            return
+        if self._voice_state != "recognizing":
+            return
+        self._voice_state = "idle"
+        if error:
+            self._set_status(error, error=True)
+            return
+        text = str(getattr(result, "text", "") or "").strip()
+        if not text:
+            self._set_status(i18n.t("voice.err.empty"), error=True)
+            return
+        self._debounce.stop()
+        self._input_edit.setPlainText(text)
+        self._fit_body()
+        self._debounce.stop()
+        self._voice_auto_send = bool(self._cfg.get("auto_send", True))
+        self._start_translate(text)
+
+    def cancel_voice(self) -> None:
+        """取消进行中的语音输入（录音丢弃 / 识别结果作废），状态复位为就绪。"""
+        self._voice_timer.stop()
+        if self._voice_state == "recording":
+            recorder = self._recorder
+            self._recorder = None
+            if recorder is not None:
+                try:
+                    recorder.cancel()
+                except Exception:  # noqa: BLE001 - 取消失败不影响状态复位
+                    pass
+        elif self._voice_state == "recognizing":
+            self._voice_generation += 1
+        self._voice_state = "idle"
+        self._voice_auto_send = False
+        self._restore_hint()
+        self._set_status(i18n.t("float.status.ready"))
+
+    def _restore_hint(self) -> None:
+        """把底部提示恢复为常规文案。"""
+        self._hint_label.setText(i18n.t("float.hint"))
 
     # -- 事件 -------------------------------------------------------------
     def keyPressEvent(self, event: QKeyEvent) -> None:
@@ -1629,6 +1994,8 @@ class FloatWindow(QWidget):
         Args:
             event: 隐藏事件。
         """
+        if self._voice_state != "idle":
+            self.cancel_voice()
         self._debounce.stop()
         self._generation += 1
         self._inflight = False

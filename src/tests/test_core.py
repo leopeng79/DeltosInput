@@ -742,6 +742,7 @@ def test_engine_and_target_menu_items():
     assert list(engines.ENGINE_LABELS) == ["auto", "caiyun", "mymemory", "google", "openai"]
     assert list(engines.LANGUAGES) == [
         "zh-CN", "zh-TW", "en", "ja", "ko", "ms", "fil", "th", "id", "vi", "fr", "de", "es", "pt",
+        "ar", "hi", "tr", "bn",
     ]
 
 

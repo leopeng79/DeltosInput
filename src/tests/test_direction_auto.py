@@ -1,7 +1,7 @@
 """默认翻译方向跟随系统（direction_auto）与浮窗标题栏菜单按钮测试。
 
 覆盖：
-- Windows LANGID / locale -> 14 种翻译语言代码的映射；
+- Windows LANGID / locale -> 18 种翻译语言代码的映射；
 - engines.auto_direction_pair 按系统语言给出默认方向；
 - 旧版配置（无 direction_auto）迁移：改过方向的保留、默认方向视为跟随系统；
 - 首次启动自动套用方向、用户手动改方向后不再被覆盖；
@@ -80,14 +80,18 @@ def test_language_code_from_langid_maps_supported_languages():
         0x0C0A: "es",
         0x0816: "pt",
         0x0416: "pt",  # pt-BR
+        0x0401: "ar",  # 阿拉伯语（沙特）
+        0x0439: "hi",  # 印地语
+        0x041F: "tr",  # 土耳其语
+        0x0445: "bn",  # 孟加拉语（孟加拉国）
     }
     for langid, code in cases.items():
         assert i18n.language_code_from_langid(langid) == code, hex(langid)
         assert code in engines.LANGUAGES
-    # 不支持的系统语言（俄语 / 荷兰语 / 土耳其语）回退英文
+    # 不支持的系统语言（俄语 / 荷兰语 / 波兰语）回退英文
     assert i18n.language_code_from_langid(0x0419) == "en"
     assert i18n.language_code_from_langid(0x0413) == "en"
-    assert i18n.language_code_from_langid(0x041F) == "en"
+    assert i18n.language_code_from_langid(0x0415) == "en"
 
 
 def test_language_code_from_locale_maps_supported_languages():
@@ -98,6 +102,10 @@ def test_language_code_from_locale_maps_supported_languages():
     assert i18n.language_code_from_locale("pt_BR") == "pt"
     assert i18n.language_code_from_locale("fil_PH") == "fil"
     assert i18n.language_code_from_locale("tl_PH") == "fil"
+    assert i18n.language_code_from_locale("ar_SA") == "ar"
+    assert i18n.language_code_from_locale("hi_IN") == "hi"
+    assert i18n.language_code_from_locale("tr_TR") == "tr"
+    assert i18n.language_code_from_locale("bn_BD") == "bn"
     assert i18n.language_code_from_locale("ru_RU") == "en"
     assert i18n.language_code_from_locale("") == "en"
 

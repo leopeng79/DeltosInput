@@ -106,7 +106,7 @@ def test_dialog_records_valid_combination(qapp):
     qapp.processEvents()
     assert not edit.is_recording()
     assert edit.text() == "Ctrl+Alt+T"
-    assert dialog.values() == ("Ctrl+Alt+T", "F8")
+    assert dialog.values() == ("Ctrl+Alt+T", "F8", "F10")
     dialog.close()
     dialog.deleteLater()
     qapp.processEvents()
@@ -150,15 +150,15 @@ def test_dialog_reset_defaults_and_save(qapp):
     dialog.show()
     qapp.processEvents()
     dialog.reset_defaults()
-    assert dialog.values() == ("F9", "F8")
+    assert dialog.values() == ("F9", "F8", "F10")
 
     # 录制一个新的划词热键并保存
     edit = dialog._select_edit
     edit.click()
     qapp.processEvents()
-    QTest.keyClick(edit, Qt.Key.Key_F10)
+    QTest.keyClick(edit, Qt.Key.Key_F7)
     qapp.processEvents()
-    assert dialog.values() == ("F9", "F10")
+    assert dialog.values() == ("F9", "F7", "F10")
     dialog._save_btn.click()
     qapp.processEvents()
     assert dialog.result() == QDialog.DialogCode.Accepted
@@ -175,6 +175,31 @@ def test_dialog_save_blocks_duplicate(qapp):
     assert dialog.result() != QDialog.DialogCode.Accepted
     assert dialog._error_label.text() == i18n.t("hotkey.err_same")
     dialog.close()
+    dialog.deleteLater()
+    qapp.processEvents()
+
+
+def test_dialog_rejects_voice_duplicate_and_saves_three_keys(qapp):
+    dialog = ui_hotkeys.HotkeyDialog(None, "F9", "F8", "system", voice_key="F10")
+    dialog.show()
+    qapp.processEvents()
+    assert dialog.values() == ("F9", "F8", "F10")
+    # 语音热键与浮窗热键重复：拒绝
+    edit = dialog._voice_edit
+    edit.click()
+    qapp.processEvents()
+    QTest.keyClick(edit, Qt.Key.Key_F9)
+    qapp.processEvents()
+    assert edit.is_recording()
+    assert dialog._error_label.text() == i18n.t("hotkey.err_same")
+    # 改为合法的 F11 并保存
+    QTest.keyClick(edit, Qt.Key.Key_F11)
+    qapp.processEvents()
+    assert not edit.is_recording()
+    assert dialog.values() == ("F9", "F8", "F11")
+    dialog._save_btn.click()
+    qapp.processEvents()
+    assert dialog.result() == QDialog.DialogCode.Accepted
     dialog.deleteLater()
     qapp.processEvents()
 
@@ -235,13 +260,24 @@ def test_apply_hotkeys_success_updates_config_and_menu(qapp, gui_cfg, monkeypatc
         saved = json.loads(open(config.CONFIG_PATH, encoding="utf-8").read())
         assert saved["float_hotkey"] == "Ctrl+Alt+F9" and saved["select_hotkey"] == "F8"
         assert "Ctrl+Alt+F9" in controller._action_float.text()
-        assert controller._display_keys() == ("Ctrl+Alt+F9", "F8")
+        assert controller._display_keys() == ("Ctrl+Alt+F9", "F8", "F10")
 
-        # 非法描述 / 相同热键
+        # 非法描述 / 相同热键（含与语音热键重复）
         ok, message = controller.apply_hotkeys("", "F8")
         assert not ok and message == i18n.t("hotkey.err_invalid", key="")
         ok, message = controller.apply_hotkeys("F9", "F9")
         assert not ok and message == i18n.t("hotkey.err_same")
+        ok, message = controller.apply_hotkeys("F9", "F8", "F9")
+        assert not ok and message == i18n.t("hotkey.err_same")
+
+        # 修改语音输入热键
+        ok, message = controller.apply_hotkeys("Ctrl+Alt+F9", "F8", "F11")
+        qapp.processEvents()
+        assert ok and message == ""
+        saved = json.loads(open(config.CONFIG_PATH, encoding="utf-8").read())
+        assert saved["voice_hotkey"] == "F11"
+        assert controller._display_keys() == ("Ctrl+Alt+F9", "F8", "F11")
+        assert "F11" in controller._action_voice.text()
     finally:
         controller.shutdown()
         controller.float_window.deleteLater()
@@ -258,7 +294,7 @@ def test_apply_hotkeys_rolls_back_when_occupied(qapp, gui_cfg, monkeypatch):
         assert message == i18n.t("hotkey.err_occupied", key="F12")
         saved = json.loads(open(config.CONFIG_PATH, encoding="utf-8").read())
         assert saved["float_hotkey"] == "F9" and saved["select_hotkey"] == "F8"
-        assert controller._display_keys() == ("F9", "F8")
+        assert controller._display_keys() == ("F9", "F8", "F10")
     finally:
         controller.shutdown()
         controller.float_window.deleteLater()
@@ -274,6 +310,8 @@ def test_menu_layout_groups_and_submenus(qapp, gui_cfg, monkeypatch):
         assert labels == [
             "打开边写边译浮窗（F9）",
             "划词翻译（F8）",
+            "语音输入（F10）",
+            "历史记录…",
             "⇄ 交换源语言/目标语言",
             "",
             "翻译引擎",
@@ -294,7 +332,7 @@ def test_menu_layout_groups_and_submenus(qapp, gui_cfg, monkeypatch):
             "退出",
         ]
         separators = [i for i, a in enumerate(top) if a.isSeparator()]
-        assert separators == [3, 8, 10, 14, 18]
+        assert separators == [5, 10, 12, 16, 20]
         # 子菜单：翻译引擎 / 翻译语言（含源语言、目标语言两个二级子菜单）/ 界面语言 / 界面风格
         by_text = {a.text(): a for a in top if a.text()}
         assert by_text["翻译引擎"].menu() is not None

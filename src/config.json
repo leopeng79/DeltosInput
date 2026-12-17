@@ -1,6 +1,7 @@
 {
   "float_hotkey": "F9",
   "select_hotkey": "F8",
+  "voice_hotkey": "F10",
   "source_lang": "zh-CN",
   "target_lang": "en",
   "direction_auto": true,
@@ -14,6 +15,18 @@
     "model": ""
   },
   "custom_engines": [],
+  "speech": {
+    "engine": "auto",
+    "openai": {
+      "base_url": "https://api.openai.com/v1",
+      "api_key": "",
+      "model": "whisper-1",
+      "language": "",
+      "max_seconds": 60,
+      "timeout": 60
+    },
+    "custom_engines": []
+  },
   "window": {
     "width": 640,
     "pinned": false

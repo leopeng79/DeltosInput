@@ -54,14 +54,18 @@ from PySide6.QtWidgets import (
 import autostart
 import config
 import engines
+import history
 import hotkey
 import i18n
 import menu_glass
 import shortcut
+import speech
 import themes
+import ui_float
 import win_input
 from hotkey import HotkeyThread
 from ui_float import FloatWindow, PoolTask, configure_pool
+from ui_history import HistoryDialog
 from ui_hotkeys import HotkeyDialog
 from ui_popup import PopupWindow
 
@@ -104,9 +108,11 @@ ICON_DIR: str = next(
 )
 
 #: 浮窗热键的候选回退链（单键优先，最后才退到组合键）
-FLOAT_FALLBACK_HOTKEYS: List[str] = ["F10", "F6", "Ctrl+Alt+F9"]
+FLOAT_FALLBACK_HOTKEYS: List[str] = ["F6", "F11", "Ctrl+Alt+F9"]
 #: 划词热键的候选回退链（单键优先，最后才退到组合键）
 SELECT_FALLBACK_HOTKEYS: List[str] = ["F7", "F4", "Ctrl+Alt+T"]
+#: 语音输入热键的候选回退链（单键优先，最后才退到组合键）
+VOICE_FALLBACK_HOTKEYS: List[str] = ["F5", "Ctrl+Alt+V"]
 
 #: 菜单「界面风格 ▸」的选项：(风格名, 文案 key)
 _THEME_ITEMS: List[Tuple[str, str]] = [(name, "theme." + name) for name in themes.THEME_ORDER]
@@ -235,6 +241,7 @@ class AppController(QObject):
 
     float_toggle_requested = Signal()
     select_requested = Signal()
+    voice_requested = Signal()
     popup_ready = Signal(str, str, str, int, bool)
     hotkey_bound = Signal(str, str)
     hotkey_failed = Signal(str, str)
@@ -254,12 +261,15 @@ class AppController(QObject):
         self._menu: Optional[QMenu] = None
         self._action_float: Optional[QAction] = None
         self._action_select: Optional[QAction] = None
+        self._action_voice: Optional[QAction] = None
+        self._action_history: Optional[QAction] = None
         self._action_auto_send: Optional[QAction] = None
         self._action_autostart: Optional[QAction] = None
         self._action_shortcut: Optional[QAction] = None
         self._action_hotkeys: Optional[QAction] = None
         self._action_direction_auto: Optional[QAction] = None
         self._hotkey_dialog: Optional[HotkeyDialog] = None
+        self._history_dialog: Optional[HistoryDialog] = None
         self._engine_group: Optional[QActionGroup] = None
         self._src_lang_group: Optional[QActionGroup] = None
         self._tgt_lang_group: Optional[QActionGroup] = None
@@ -286,9 +296,11 @@ class AppController(QObject):
 
         self.float_toggle_requested.connect(self._on_float_toggle)
         self.select_requested.connect(self._on_select)
+        self.voice_requested.connect(self._on_voice_toggle)
         self.popup_ready.connect(self._on_popup_ready)
         self.hotkey_bound.connect(self._on_hotkey_bound_ui)
         self.hotkey_failed.connect(self._on_hotkey_failed_ui)
+        self.float_window.history_requested.connect(self._on_menu_history)
 
         self._build_menu()
         self._build_tray()
@@ -306,6 +318,10 @@ class AppController(QObject):
         self._action_float.triggered.connect(self._on_float_toggle)
         self._action_select = menu.addAction(i18n.t("menu.select", key="F8"))
         self._action_select.triggered.connect(self._on_select)
+        self._action_voice = menu.addAction(i18n.t("menu.voice", key="F10"))
+        self._action_voice.triggered.connect(self._on_voice_toggle)
+        self._action_history = menu.addAction(i18n.t("menu.history"))
+        self._action_history.triggered.connect(self._on_menu_history)
         action_swap = menu.addAction(i18n.t("menu.swap"))
         action_swap.triggered.connect(self._on_swap_languages)
         menu.addSeparator()
@@ -334,7 +350,7 @@ class AppController(QObject):
             group = QActionGroup(self)
             group.setExclusive(True)
             store: Dict[str, QAction] = {}
-            for code in engines.LANGUAGES:
+            for code in engines.LANGUAGE_MENU_ORDER:
                 action = QAction(i18n.lang_name(code), self)
                 action.setCheckable(True)
                 action.setData(code)
@@ -483,30 +499,34 @@ class AppController(QObject):
         self._tray = tray
         self._refresh_key_labels()
 
-    def _display_keys(self) -> Tuple[str, str]:
-        """返回界面展示用的 ``(浮窗键, 划词键)``。
+    def _display_keys(self) -> Tuple[str, str, str]:
+        """返回界面展示用的 ``(浮窗键, 划词键, 语音键)``。
 
         优先使用实际生效的热键（可能来自回退链），取不到时退回配置值。
 
         Returns:
-            ``(浮窗热键, 划词热键)`` 字符串二元组。
+            ``(浮窗热键, 划词热键, 语音热键)`` 字符串三元组。
         """
         float_cfg = str(self._cfg.get("float_hotkey", "F9") or "F9")
         select_cfg = str(self._cfg.get("select_hotkey", "F8") or "F8")
+        voice_cfg = str(self._cfg.get("voice_hotkey", "F10") or "F10")
         float_key = self._bound_keys.get(float_cfg.strip().lower(), float_cfg)
         select_key = self._bound_keys.get(select_cfg.strip().lower(), select_cfg)
-        return float_key, select_key
+        voice_key = self._bound_keys.get(voice_cfg.strip().lower(), voice_cfg)
+        return float_key, select_key, voice_key
 
     def _refresh_key_labels(self) -> None:
         """按实际生效热键刷新菜单项文字与托盘 tooltip（必须在主线程调用）。"""
-        float_key, select_key = self._display_keys()
+        float_key, select_key, voice_key = self._display_keys()
         if self._action_float is not None:
             self._action_float.setText(i18n.t("menu.open_float", key=float_key))
         if self._action_select is not None:
             self._action_select.setText(i18n.t("menu.select", key=select_key))
+        if self._action_voice is not None:
+            self._action_voice.setText(i18n.t("menu.voice", key=voice_key))
         if self._tray is not None:
             self._tray.setToolTip(
-                i18n.t("tray.tooltip", float_key=float_key, select_key=select_key)
+                i18n.t("tray.tooltip", float_key=float_key, select_key=select_key, voice_key=voice_key)
             )
 
     def _on_tray_activated(self, reason: Any) -> None:
@@ -530,7 +550,7 @@ class AppController(QObject):
     def start(self) -> None:
         """注册热键、显示托盘（气泡用实际生效热键），并首次显示浮窗。"""
         self._start_hotkeys()
-        float_key, select_key = self._display_keys()
+        float_key, select_key, voice_key = self._display_keys()
         self._refresh_key_labels()
         # 「跟随系统」风格：Windows 切换深浅色时实时刷新界面
         try:
@@ -542,7 +562,12 @@ class AppController(QObject):
             self._tray.show()
             self._tray.showMessage(
                 i18n.t("app.name"),
-                i18n.t("notify.started", float_key=float_key, select_key=select_key),
+                i18n.t(
+                    "notify.started",
+                    float_key=float_key,
+                    select_key=select_key,
+                    voice_key=voice_key,
+                ),
                 QSystemTrayIcon.MessageIcon.Information,
                 4000,
             )
@@ -559,17 +584,21 @@ class AppController(QObject):
         """
         float_key = str(self._cfg.get("float_hotkey", "F9") or "F9")
         select_key = str(self._cfg.get("select_hotkey", "F8") or "F8")
+        voice_key = str(self._cfg.get("voice_hotkey", "F10") or "F10")
 
         if use_fallback:
             float_candidates = _dedupe_keys([float_key] + FLOAT_FALLBACK_HOTKEYS)
             select_candidates = _dedupe_keys([select_key] + SELECT_FALLBACK_HOTKEYS)
+            voice_candidates = _dedupe_keys([voice_key] + VOICE_FALLBACK_HOTKEYS)
         else:
             float_candidates = [float_key]
             select_candidates = [select_key]
+            voice_candidates = [voice_key]
 
         bindings = [
             (float_candidates, self.float_toggle_requested.emit),
             (select_candidates, self.select_requested.emit),
+            (voice_candidates, self.voice_requested.emit),
         ]
         self._hotkeys = HotkeyThread(
             bindings,
@@ -608,6 +637,7 @@ class AppController(QObject):
         expected = [
             str(self._cfg.get("float_hotkey", "F9") or "F9"),
             str(self._cfg.get("select_hotkey", "F8") or "F8"),
+            str(self._cfg.get("voice_hotkey", "F10") or "F10"),
         ]
         for spec in expected:
             actual = thread.bound.get(spec)
@@ -615,51 +645,60 @@ class AppController(QObject):
                 return spec
         return ""
 
-    def apply_hotkeys(self, float_key: str, select_key: str) -> Tuple[bool, str]:
+    def apply_hotkeys(
+        self, float_key: str, select_key: str, voice_key: Optional[str] = None
+    ) -> Tuple[bool, str]:
         """应用新的全局热键：校验 → 写配置 → 重新注册；失败时回滚并返回错误文案。
 
         Args:
             float_key: 新的浮窗热键，例如 ``F9`` / ``Ctrl+Alt+F9``。
             select_key: 新的划词热键，例如 ``F8``。
+            voice_key: 新的语音输入热键，例如 ``F10``；None 表示保持当前值不变。
 
         Returns:
             ``(是否成功, 失败原因)``；成功时原因为空串。
         """
         float_key = str(float_key or "").strip()
         select_key = str(select_key or "").strip()
-        for spec in (float_key, select_key):
+        old_float = str(self._cfg.get("float_hotkey", "F9") or "F9")
+        old_select = str(self._cfg.get("select_hotkey", "F8") or "F8")
+        old_voice = str(self._cfg.get("voice_hotkey", "F10") or "F10")
+        voice_key = old_voice if voice_key is None else str(voice_key or "").strip()
+        for spec in (float_key, select_key, voice_key):
             try:
                 hotkey.parse_hotkey(spec)
             except ValueError:
                 return False, i18n.t("hotkey.err_invalid", key=spec)
-        if float_key.lower() == select_key.lower():
+        lowered = [float_key.lower(), select_key.lower(), voice_key.lower()]
+        if len(set(lowered)) != 3:
             return False, i18n.t("hotkey.err_same")
 
-        old_float = str(self._cfg.get("float_hotkey", "F9") or "F9")
-        old_select = str(self._cfg.get("select_hotkey", "F8") or "F8")
         if (
             float_key.lower() == old_float.strip().lower()
             and select_key.lower() == old_select.strip().lower()
+            and voice_key.lower() == old_voice.strip().lower()
         ):
             return True, ""
 
         self._cfg["float_hotkey"] = float_key
         self._cfg["select_hotkey"] = select_key
+        self._cfg["voice_hotkey"] = voice_key
         config.save_config(self._cfg)
         failed = self._restart_hotkeys(use_fallback=False)
         if failed:
             self._cfg["float_hotkey"] = old_float
             self._cfg["select_hotkey"] = old_select
+            self._cfg["voice_hotkey"] = old_voice
             config.save_config(self._cfg)
             self._restart_hotkeys(use_fallback=True)
             self._refresh_key_labels()
             return False, i18n.t("hotkey.err_occupied", key=failed)
 
         self._refresh_key_labels()
-        new_float, new_select = self._display_keys()
+        new_float, new_select, new_voice = self._display_keys()
         self._notify(
             i18n.t("app.name"),
-            i18n.t("hotkey.saved", float_key=new_float, select_key=new_select),
+            i18n.t("hotkey.saved", float_key=new_float, select_key=new_select, voice_key=new_voice),
             warning=False,
         )
         return True, ""
@@ -677,18 +716,34 @@ class AppController(QObject):
 
     def _on_menu_hotkeys(self) -> None:
         """菜单「快捷键设置…」：打开对话框，保存后立即应用；注册失败时留在对话框内提示。"""
-        float_key, select_key = self._display_keys()
-        dialog = HotkeyDialog(self._dialog_parent(), float_key, select_key, self._theme_pref())
+        float_key, select_key, voice_key = self._display_keys()
+        dialog = HotkeyDialog(
+            self._dialog_parent(), float_key, select_key, self._theme_pref(), voice_key=voice_key
+        )
         self._hotkey_dialog = dialog
         try:
             while dialog.exec() == QDialog.DialogCode.Accepted:
-                new_float, new_select = dialog.values()
-                ok, message = self.apply_hotkeys(new_float, new_select)
+                new_float, new_select, new_voice = dialog.values()
+                ok, message = self.apply_hotkeys(new_float, new_select, new_voice)
                 if ok:
                     return
                 QMessageBox.warning(dialog, i18n.t("hotkey.title"), message)
         finally:
             self._hotkey_dialog = None
+            dialog.deleteLater()
+
+    def _on_menu_history(self) -> None:
+        """菜单 / 浮窗「历史记录」：打开历史记录对话框；选「填入原文」后回填浮窗并立即重译。"""
+        dialog = HistoryDialog(self._dialog_parent(), self._theme_pref())
+        self._history_dialog = dialog
+        try:
+            if dialog.exec() == QDialog.DialogCode.Accepted:
+                entry = dialog.chosen_entry()
+                if entry is not None:
+                    self.float_window.activate(win_input.get_foreground_window())
+                    self.float_window.recall_history(entry)
+        finally:
+            self._history_dialog = None
             dialog.deleteLater()
 
     def _on_hotkey_bound(self, primary: str, actual: str) -> None:
@@ -1021,8 +1076,8 @@ class AppController(QObject):
     # -- 菜单：帮助 / 配置 / 关于 ------------------------------------------
     def _show_help(self) -> None:
         """菜单「使用帮助」：列出全部快捷键与引擎说明。"""
-        float_key, select_key = self._display_keys()
-        text = i18n.t("help.body", float_key=float_key, select_key=select_key)
+        float_key, select_key, voice_key = self._display_keys()
+        text = i18n.t("help.body", float_key=float_key, select_key=select_key, voice_key=voice_key)
         box = QMessageBox(self._dialog_parent())
         box.setWindowTitle(i18n.t("help.title"))
         box.setIconPixmap(self._icon.pixmap(48, 48))
@@ -1046,7 +1101,7 @@ class AppController(QObject):
 
     def _show_about(self) -> None:
         """菜单「关于 CC」：展示产品信息、当前引擎与热键。"""
-        float_key, select_key = self._display_keys()
+        float_key, select_key, voice_key = self._display_keys()
         engine_key = str(self._cfg.get("engine", "auto") or "auto")
         engine_label = engines.engine_label(engine_key, engines.ENGINE_LABELS.get(engine_key, engine_key))
         source_lang = str(self._cfg.get("source_lang", "zh-CN") or "zh-CN")
@@ -1063,6 +1118,7 @@ class AppController(QObject):
                 target=i18n.lang_name(target_lang),
                 float_key=float_key,
                 select_key=select_key,
+                voice_key=voice_key,
             )
         )
         box.exec()
@@ -1081,6 +1137,10 @@ class AppController(QObject):
             self.float_window.hide()
         self.popup.hide()
         QThreadPool.globalInstance().start(PoolTask(self._select_worker))
+
+    def _on_voice_toggle(self) -> None:
+        """语音输入热键 / 菜单：空闲时开始录音，录音中再按一次结束并识别（识别结果自动翻译并发送）。"""
+        self.float_window.toggle_voice(win_input.get_foreground_window())
 
     def _select_worker(self) -> None:
         """后台线程：取选中文本 -> 检测语言 -> 翻译 -> 投递弹窗内容。
@@ -1119,6 +1179,10 @@ class AppController(QObject):
             seconds=result.elapsed_ms / 1000.0,
             seconds_left=max(1, timeout_ms // 1000),
         )
+        try:
+            history.record(selected, result.text, source_lang, target_lang, result.engine_key)
+        except Exception:  # noqa: BLE001 - 历史记录失败不能影响划词弹窗
+            pass
         self.popup_ready.emit(selected, result.text, footer, timeout_ms, False)
 
     def _on_popup_ready(
@@ -1261,12 +1325,47 @@ def _run_check(app: QApplication, controller: AppController) -> int:
             controller._cfg.get("float_hotkey", "F9"),
             controller._cfg.get("select_hotkey", "F8"),
             theme0,
+            voice_key=controller._cfg.get("voice_hotkey", "F10"),
         )
         dialog.reset_defaults()
-        assert dialog.values() == ("F9", "F8"), "快捷键默认值异常"
+        assert dialog.values() == ("F9", "F8", "F10"), "快捷键默认值异常"
+        assert len(controller._display_keys()) == 3, "热键展示数量异常"
+        assert speech.language_for("zh-CN") == "zh", "语音语言映射异常"
         dialog.show_error("check")
         dialog.deleteLater()
         app.processEvents()
+
+        # 历史记录对话框自检：用内存样例构造（不读写真实 history.json）
+        sample = [
+            {
+                "id": "check0001",
+                "ts": 1766000000,
+                "src": "zh-CN",
+                "tgt": "en",
+                "text": "你好 😀",
+                "translated": "Hello 😀",
+                "engine": "caiyun",
+            }
+        ]
+        history_dialog = HistoryDialog(None, theme0, entries=sample)
+        assert history_dialog.entry_count() == 1, "历史记录列表未加载"
+        assert history_dialog.selected_entry() is not None, "历史记录默认未选中"
+        history_dialog.set_query("hello")
+        assert history_dialog.entry_count() == 1, "历史记录搜索大小写不敏感匹配失败"
+        history_dialog.set_query("no-such-text")
+        assert history_dialog.entry_count() == 0, "历史记录搜索过滤失败"
+        history_dialog.deleteLater()
+        app.processEvents()
+
+        # Emoji 面板与新增图标自检（不写配置）
+        assert float_window._emoji_panel.emoji_buttons(), "Emoji 面板为空"
+        for kind in ("emoji", "history"):
+            assert not ui_float._paint_icon(kind, "#6B7280").isNull(), "图标 %s 绘制失败" % kind
+        assert len(engines.LANGUAGES) == 18, "语言数量异常"
+        assert engines.is_rtl("ar") and not engines.is_rtl("en"), "RTL 判定异常"
+        assert [a.data() for a in float_window._lang_src_menu.actions()] == list(
+            engines.LANGUAGE_MENU_ORDER
+        ), "语言菜单未按首字母顺序排列"
 
         controller.shutdown()
     except Exception as exc:  # noqa: BLE001 - 自检失败要给出明确退出码
@@ -1308,6 +1407,7 @@ def main(argv: Optional[list] = None) -> int:
     i18n.set_language(ui_cfg.get("lang", "auto") if isinstance(ui_cfg, dict) else "auto")
     engines.configure_openai(cfg.get("openai") or {})
     engines.configure_custom_engines(cfg.get("custom_engines") or [])
+    speech.configure_speech(cfg.get("speech") or {})
 
     # 允许用环境变量换一个互斥体名（自检/测试时可在已运行实例旁边再跑一个 --check）
     mutex_name = os.environ.get("CC_MUTEX_NAME", "").strip() or MUTEX_NAME

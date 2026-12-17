@@ -259,15 +259,22 @@ def test_title_bar_icons_render_non_empty(qapp):
 def test_lang_menu_lists_all_languages_in_chinese(qapp, cfg):
     window = ui_float.FloatWindow(cfg)
 
-    # 顶层：源语言 / 目标语言两个子菜单，各自列出 14 种语言
+    # 顶层：源语言 / 目标语言两个子菜单，各自列出 18 种语言
     assert [a.text() for a in window._lang_menu.actions()] == ["源语言", "目标语言"]
     src_labels = [a.text() for a in window._lang_src_menu.actions()]
     tgt_labels = [a.text() for a in window._lang_tgt_menu.actions()]
-    assert len(src_labels) == len(tgt_labels) == len(engines.LANGUAGES) == 14
+    assert len(src_labels) == len(tgt_labels) == len(engines.LANGUAGES) == 18
     assert src_labels == [
-        "简体中文", "繁體中文", "English", "日本語", "韩语", "马来语", "菲律宾语",
-        "泰语", "印尼语", "越南语", "法语", "德语", "西班牙语", "葡萄牙语",
+        "阿拉伯语", "孟加拉语", "简体中文", "繁體中文", "English", "菲律宾语",
+        "法语", "德语", "印地语", "印尼语", "日本語", "韩语", "马来语",
+        "葡萄牙语", "西班牙语", "泰语", "土耳其语", "越南语",
     ]
+    # 排列顺序 = 按英文语言名首字母（A–Z）
+    assert [a.data() for a in window._lang_src_menu.actions()] == list(engines.LANGUAGE_MENU_ORDER)
+    assert [a.data() for a in window._lang_tgt_menu.actions()] == list(engines.LANGUAGE_MENU_ORDER)
+    assert [engines.LANGUAGES[c] for c in engines.LANGUAGE_MENU_ORDER] == sorted(
+        engines.LANGUAGES.values(), key=str.lower
+    )
     assert "Bahasa" not in "".join(src_labels) and "Filipino" not in "".join(src_labels)
 
     # 当前方向勾选：默认 zh-CN -> en

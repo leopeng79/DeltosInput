@@ -40,6 +40,8 @@ CONFIG_PATH: str = _default_config_path()
 DEFAULT_CONFIG: Dict[str, Any] = {
     "float_hotkey": "F9",
     "select_hotkey": "F8",
+    # 语音输入热键：按一次开始录音，再按一次结束并识别，识别文本自动翻译（自动发送开启时上屏并回车）
+    "voice_hotkey": "F10",
     "source_lang": "zh-CN",
     "target_lang": "en",
     # 翻译方向是否跟随系统自动选择：True = 首次启动按系统语言选默认方向
@@ -53,6 +55,20 @@ DEFAULT_CONFIG: Dict[str, Any] = {
     "openai": {"base_url": "", "api_key": "", "model": ""},
     # 自定义翻译引擎（可选）：见 engines.configure_custom_engines / README「自定义引擎」
     "custom_engines": [],
+    # 语音输入（可选）：OpenAI 兼容 /audio/transcriptions（OpenAI / Groq / SiliconFlow / 本机 whisper 服务等）
+    # 与自定义第三方语音引擎；max_seconds = 单次最长录音秒数（由语音引擎决定，5~300）。
+    "speech": {
+        "engine": "auto",
+        "openai": {
+            "base_url": "https://api.openai.com/v1",
+            "api_key": "",
+            "model": "whisper-1",
+            "language": "",
+            "max_seconds": 60,
+            "timeout": 60,
+        },
+        "custom_engines": [],
+    },
     # width：上次手动调整的宽度（默认 640）；pinned：是否钉住（始终置顶）。
     # 高度不落盘：始终由输入行数自动决定（2~8 行，见 ui_float.FloatWindow）。
     "window": {"width": 640, "pinned": False},

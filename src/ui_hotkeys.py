@@ -28,6 +28,7 @@ import themes
 #: 默认热键（恢复默认用）
 DEFAULT_FLOAT_HOTKEY = "F9"
 DEFAULT_SELECT_HOTKEY = "F8"
+DEFAULT_VOICE_HOTKEY = "F10"
 
 #: 单独按下时忽略（等待后续按键）的修饰键 / 锁定键
 _IGNORED_KEYS = {
@@ -236,6 +237,7 @@ class HotkeyDialog(QDialog):
         float_key: 当前浮窗热键。
         select_key: 当前划词热键。
         theme: 界面风格名（决定对话框配色）。
+        voice_key: 当前语音输入热键。
     """
 
     def __init__(
@@ -244,6 +246,7 @@ class HotkeyDialog(QDialog):
         float_key: str = DEFAULT_FLOAT_HOTKEY,
         select_key: str = DEFAULT_SELECT_HOTKEY,
         theme: str = themes.DEFAULT_THEME,
+        voice_key: str = DEFAULT_VOICE_HOTKEY,
     ) -> None:
         super().__init__(parent)
         self.setObjectName("settingsDialog")
@@ -254,10 +257,12 @@ class HotkeyDialog(QDialog):
 
         self._float_edit = HotkeyEdit(float_key, self)
         self._select_edit = HotkeyEdit(select_key, self)
+        self._voice_edit = HotkeyEdit(voice_key, self)
+        self._edits = [self._float_edit, self._select_edit, self._voice_edit]
         self._build_ui()
         self.setStyleSheet(themes.dialog_qss(self._theme))
 
-        for edit in (self._float_edit, self._select_edit):
+        for edit in self._edits:
             edit.captured.connect(lambda spec, e=edit: self._on_captured(e, spec))
             edit.cancel_requested.connect(self._clear_error)
 
@@ -286,10 +291,14 @@ class HotkeyDialog(QDialog):
         float_label.setObjectName("fieldLabel")
         select_label = QLabel(i18n.t("hotkey.select"), self)
         select_label.setObjectName("fieldLabel")
+        voice_label = QLabel(i18n.t("hotkey.voice"), self)
+        voice_label.setObjectName("fieldLabel")
         grid.addWidget(float_label, 0, 0)
         grid.addWidget(self._float_edit, 0, 1, alignment=Qt.AlignmentFlag.AlignRight)
         grid.addWidget(select_label, 1, 0)
         grid.addWidget(self._select_edit, 1, 1, alignment=Qt.AlignmentFlag.AlignRight)
+        grid.addWidget(voice_label, 2, 0)
+        grid.addWidget(self._voice_edit, 2, 1, alignment=Qt.AlignmentFlag.AlignRight)
         root.addLayout(grid)
 
         rules = QLabel(i18n.t("hotkey.rules"), self)
@@ -324,14 +333,15 @@ class HotkeyDialog(QDialog):
         root.addLayout(buttons)
 
     # -- 对外接口 ---------------------------------------------------------
-    def values(self) -> Tuple[str, str]:
-        """返回当前对话框里的 ``(浮窗热键, 划词热键)``。"""
-        return self._float_edit.spec(), self._select_edit.spec()
+    def values(self) -> Tuple[str, str, str]:
+        """返回当前对话框里的 ``(浮窗热键, 划词热键, 语音热键)``。"""
+        return self._float_edit.spec(), self._select_edit.spec(), self._voice_edit.spec()
 
     def reset_defaults(self) -> None:
-        """把两个热键恢复为默认值（F9 / F8）。"""
+        """把三个热键恢复为默认值（F9 / F8 / F10）。"""
         self._float_edit.set_spec(DEFAULT_FLOAT_HOTKEY)
         self._select_edit.set_spec(DEFAULT_SELECT_HOTKEY)
+        self._voice_edit.set_spec(DEFAULT_VOICE_HOTKEY)
         self._clear_error()
 
     def show_error(self, message: str) -> None:
@@ -359,10 +369,12 @@ class HotkeyDialog(QDialog):
         if not is_allowed_single_key(spec):
             self.show_error(i18n.t("hotkey.err_modifier"))
             return False
-        other = self._select_edit if edit is self._float_edit else self._float_edit
-        if other.spec().strip().lower() == spec.strip().lower():
-            self.show_error(i18n.t("hotkey.err_same"))
-            return False
+        for other in self._edits:
+            if other is edit:
+                continue
+            if other.spec().strip().lower() == spec.strip().lower():
+                self.show_error(i18n.t("hotkey.err_same"))
+                return False
         return True
 
     def _on_captured(self, edit: HotkeyEdit, spec: str) -> None:
@@ -373,11 +385,13 @@ class HotkeyDialog(QDialog):
         edit.set_spec(spec)
 
     def _on_save(self) -> None:
-        """保存前再次校验两项热键。"""
-        float_spec, select_spec = self.values()
+        """保存前再次校验三项热键（互不重复且合法）。"""
+        float_spec, select_spec, voice_spec = self.values()
         if not self._validate(self._float_edit, float_spec):
             return
         if not self._validate(self._select_edit, select_spec):
+            return
+        if not self._validate(self._voice_edit, voice_spec):
             return
         self._clear_error()
         self.accept()

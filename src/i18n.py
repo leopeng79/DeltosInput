@@ -51,6 +51,10 @@ _LANG_NAMES: Dict[str, Dict[str, str]] = {
         "de": "德语",
         "es": "西班牙语",
         "pt": "葡萄牙语",
+        "ar": "阿拉伯语",
+        "hi": "印地语",
+        "tr": "土耳其语",
+        "bn": "孟加拉语",
     },
     EN: {
         "zh-CN": "Chinese (Simplified)",
@@ -67,6 +71,10 @@ _LANG_NAMES: Dict[str, Dict[str, str]] = {
         "de": "German",
         "es": "Spanish",
         "pt": "Portuguese",
+        "ar": "Arabic",
+        "hi": "Hindi",
+        "tr": "Turkish",
+        "bn": "Bengali",
     },
 }
 
@@ -157,6 +165,10 @@ _PRIMARY_LANG_CODES: Dict[int, str] = {
     0x07: "de",
     0x0A: "es",
     0x16: "pt",
+    0x01: "ar",  # 阿拉伯语
+    0x39: "hi",  # 印地语
+    0x1F: "tr",  # 土耳其语
+    0x45: "bn",  # 孟加拉语
 }
 
 #: locale 名称前缀 -> 应用支持的翻译语言代码（非 Windows 回退用，按顺序匹配）
@@ -176,6 +188,10 @@ _LOCALE_PREFIX_CODES: Tuple[Tuple[str, str], ...] = (
     ("de", "de"),
     ("es", "es"),
     ("pt", "pt"),
+    ("ar", "ar"),
+    ("hi", "hi"),
+    ("tr", "tr"),
+    ("bn", "bn"),
 )
 
 
@@ -186,7 +202,7 @@ def language_code_from_langid(langid: int) -> str:
         langid: ``GetUserDefaultUILanguage()`` 的返回值，例如 ``0x0804``（zh-CN）。
 
     Returns:
-        14 种语言代码之一；不支持的语言返回 ``"en"``。
+        18 种语言代码之一；不支持的语言返回 ``"en"``。
     """
     return _PRIMARY_LANG_CODES.get(int(langid) & 0x3FF, EN)
 
@@ -198,7 +214,7 @@ def language_code_from_locale(name: str) -> str:
         name: locale 名称，例如 ``fr_FR`` / ``ja_JP``。
 
     Returns:
-        14 种语言代码之一；无法识别时返回 ``"en"``。
+        18 种语言代码之一；无法识别时返回 ``"en"``。
     """
     lowered = str(name or "").strip().lower()
     for prefix, code in _LOCALE_PREFIX_CODES:
@@ -208,13 +224,13 @@ def language_code_from_locale(name: str) -> str:
 
 
 def system_language_code() -> str:
-    """探测系统界面语言对应的翻译语言代码（14 种之一）。
+    """探测系统界面语言对应的翻译语言代码（18 种之一）。
 
     Windows 下读取 ``GetUserDefaultUILanguage`` 的完整 LANGID 再按主语言 ID 映射；
     其他平台退回 ``locale``；不支持的语言与任何异常都安全回退为 ``"en"``。
 
     Returns:
-        14 种语言代码之一，例如 ``zh-CN`` / ``ja`` / ``fr`` / ``en``。
+        18 种语言代码之一，例如 ``zh-CN`` / ``ja`` / ``fr`` / ``en``。
     """
     try:
         import ctypes
@@ -324,6 +340,7 @@ _STRINGS: Dict[str, Tuple[str, str]] = {
     # ---- 右键菜单 ----------------------------------------------------------
     "menu.open_float": ("打开边写边译浮窗（{key}）", "Open Floating Window ({key})"),
     "menu.select": ("划词翻译（{key}）", "Translate Selection ({key})"),
+    "menu.voice": ("语音输入（{key}）", "Voice Input ({key})"),
     "menu.swap": ("⇄ 交换源语言/目标语言", "⇄ Swap Source / Target Language"),
     "menu.engine": ("翻译引擎", "Translation Engine"),
     "menu.lang": ("翻译语言", "Translation Language"),
@@ -354,6 +371,7 @@ _STRINGS: Dict[str, Tuple[str, str]] = {
         "Interface language switched to English",
     ),
     "menu.hotkeys": ("快捷键设置…", "Hotkey Settings…"),
+    "menu.history": ("历史记录…", "History…"),
     "menu.help": ("使用帮助", "Help"),
     "menu.config": ("打开配置文件", "Open config.json"),
     "menu.about": ("关于 CC", "About CC"),
@@ -367,10 +385,13 @@ _STRINGS: Dict[str, Tuple[str, str]] = {
         'Create a desktop shortcut (customize name / icon in the "shortcut" section of config.json)',
     ),
     # ---- 托盘 / 通知 -------------------------------------------------------
-    "tray.tooltip": ("CC 输入法（{float_key} / {select_key}）", "CC Input ({float_key} / {select_key})"),
+    "tray.tooltip": (
+        "CC 输入法（{float_key} 浮窗 / {select_key} 划词 / {voice_key} 语音）",
+        "CC Input ({float_key} window / {select_key} selection / {voice_key} voice)",
+    ),
     "notify.started": (
-        "CC 输入法已启动：{float_key} 唤起浮窗，{select_key} 划词翻译",
-        "CC Input is running: {float_key} opens the floating window, {select_key} translates selected text",
+        "CC 输入法已启动：{float_key} 唤起浮窗，{select_key} 划词翻译，{voice_key} 语音输入",
+        "CC Input is running: {float_key} opens the floating window, {select_key} translates selected text, {voice_key} starts voice input",
     ),
     "notify.hotkey_fallback": (
         "{primary} 已被其他程序占用，已自动改用 {actual}",
@@ -403,6 +424,7 @@ _STRINGS: Dict[str, Tuple[str, str]] = {
     ),
     "hotkey.float": ("边写边译浮窗", "Floating window"),
     "hotkey.select": ("划词翻译", "Translate selection"),
+    "hotkey.voice": ("语音输入", "Voice input"),
     "hotkey.recording": ("请按下快捷键…", "Press shortcut…"),
     "hotkey.rules": (
         "单键仅支持 F1–F24；字母、数字等普通按键需搭配 Ctrl / Alt / Shift / Win。",
@@ -425,48 +447,114 @@ _STRINGS: Dict[str, Tuple[str, str]] = {
     ),
     "hotkey.err_invalid": ("无法识别的快捷键：{key}", "Unrecognized shortcut: {key}"),
     "hotkey.saved": (
-        "快捷键已更新：{float_key} 浮窗 / {select_key} 划词",
-        "Hotkeys updated: {float_key} floating window / {select_key} translate selection",
+        "快捷键已更新：{float_key} 浮窗 / {select_key} 划词 / {voice_key} 语音",
+        "Hotkeys updated: {float_key} floating window / {select_key} translate selection / {voice_key} voice input",
     ),
+    # ---- 历史记录对话框 ----------------------------------------------------
+    "history.title": ("翻译历史记录", "Translation History"),
+    "history.desc": (
+        "以前翻译过的文本会自动保存在这里（最多 100 条）。双击或点「填入原文」可重新调用并翻译。",
+        "Texts you have translated are saved here automatically (up to 100). Double-click or click “Use Original” to load and translate again.",
+    ),
+    "history.search_placeholder": ("搜索原文或译文…", "Search source or translation…"),
+    "history.empty": ("暂无历史记录", "No history yet"),
+    "history.count": ("共 {n} 条记录", "{n} entries"),
+    "history.use_source": ("填入原文", "Use Original"),
+    "history.copy_translation": ("复制译文", "Copy Translation"),
+    "history.copied": ("已复制译文", "Copied"),
+    "history.delete": ("删除", "Delete"),
+    "history.clear_all": ("清空全部", "Clear All"),
+    "history.close": ("关闭", "Close"),
+    # ---- Emoji 表情面板 ----------------------------------------------------
+    "emoji.title": ("Emoji", "Emoji"),
+    "emoji.cat.smileys": ("笑脸", "Smileys"),
+    "emoji.cat.gestures": ("手势", "Gestures"),
+    "emoji.cat.hearts": ("爱心与庆祝", "Hearts & celebration"),
+    "emoji.cat.symbols": ("符号与日常", "Symbols & everyday"),
+    # ---- 语音输入 ----------------------------------------------------------
+    "voice.engine.openai": ("OpenAI 语音", "OpenAI Speech"),
+    "voice.status.recording": (
+        "● 聆听中 {elapsed} / {max} — 再按 {key} 结束",
+        "● Listening {elapsed} / {max} — press {key} to stop",
+    ),
+    "voice.hint": (
+        "再按 {key} 结束并识别 · Esc 取消",
+        "Press {key} again to stop · Esc cancels",
+    ),
+    "voice.status.recognizing": ("语音识别中…", "Recognizing speech…"),
+    "voice.err.not_configured": (
+        "未配置语音识别引擎：请在 config.json 的 speech 段填写语音接口（详见 README）",
+        'No speech engine configured: fill in the "speech" section of config.json (see README)',
+    ),
+    "voice.err.device": (
+        "无法打开麦克风（错误码 {code}），请检查录音设备",
+        "Could not open the microphone (error {code}) — check your recording device",
+    ),
+    "voice.err.no_device_platform": (
+        "当前系统不支持录音",
+        "Audio recording is not supported on this system",
+    ),
+    "voice.err.no_audio": (
+        "没有录到声音，请检查麦克风后重试",
+        "No audio captured — check your microphone and try again",
+    ),
+    "voice.err.empty": (
+        "未识别到语音内容，请重试",
+        "No speech recognized — please try again",
+    ),
+    "voice.err.unavailable": ("语音引擎不可用", "Speech engine is not available"),
+    "voice.err.timeout": ("语音识别超时", "Speech recognition timed out"),
+    "voice.err.request": ("语音识别请求失败", "Speech recognition request failed"),
+    "voice.err.http": ("语音识别失败（HTTP {status}）", "Speech recognition failed (HTTP {status})"),
     # ---- 帮助 / 关于 / 配置 ------------------------------------------------
     "help.title": ("使用帮助", "Help"),
     "help.body": (
         "<b>快捷键</b><br>"
         "{float_key}&nbsp;&nbsp;显示 / 隐藏浮窗<br>"
-        "{select_key}&nbsp;&nbsp;划词翻译（先选中文字再按）<br><br>"
+        "{select_key}&nbsp;&nbsp;划词翻译（先选中文字再按）<br>"
+        "{voice_key}&nbsp;&nbsp;语音输入（再按一次结束并识别，自动翻译并发送）<br><br>"
         "<b>浮窗内</b><br>"
         "Enter&nbsp;&nbsp;上屏并发送<br>"
         "Ctrl+Enter&nbsp;&nbsp;仅上屏<br>"
         "Shift+Enter&nbsp;&nbsp;换行<br>"
         "Esc&nbsp;&nbsp;取消并隐藏<br>"
         "点击标题栏「简体中文 ⇄ English」&nbsp;&nbsp;交换源语言/目标语言<br>"
-        "标题栏图标（悬停显示作用）：地球 选语言 · 图钉 始终置顶 · 箭头 收起/展开 · ☰ 菜单 · ✕ 关闭<br>"
-        "菜单「快捷键设置…」&nbsp;&nbsp;录制并修改浮窗 / 划词热键（即时生效）<br>"
+        "标题栏图标（悬停显示作用）：地球 选语言 · 笑脸 插入 Emoji · 图钉 始终置顶 · 箭头 收起/展开 · 时钟 历史记录 · ☰ 菜单 · ✕ 关闭<br>"
+        "菜单「历史记录…」&nbsp;&nbsp;查看以前翻译过的文本，双击或点「填入原文」重新调用<br>"
+        "菜单「快捷键设置…」&nbsp;&nbsp;录制并修改浮窗 / 划词 / 语音热键（即时生效）<br>"
         "拖动窗口边框 / 四角&nbsp;&nbsp;调整大小；输入变多窗口自动增高，删减自动回落<br><br>"
         "<b>免费引擎</b><br>"
         "彩云小译 → MyMemory → Google，自动模式按此顺序回退，前一个失败自动换下一个。<br>"
         "彩云免费 token 短时限流（约 1 分钟），此时会自动回退 MyMemory。<br>"
         "可选付费：OpenAI 兼容（在 config.json 填 base_url / api_key / model 后启用）。<br><br>"
+        "<b>语音输入</b><br>"
+        "按 {voice_key} 开始录音（浮窗实时显示计时），再按一次结束并识别，识别文本填入输入框后自动翻译；开启「自动发送」时译文会直接上屏并回车。<br>"
+        "最长录音时长由语音引擎的 max_seconds 决定；语音引擎在 config.json → speech 配置（OpenAI 兼容 /audio/transcriptions，或自定义第三方语音引擎）。<br><br>"
         "<b>绿色软件</b><br>"
         "不写注册表，配置写在程序同目录的 config.json，整个目录拷走即可在另一台电脑使用。<br>"
         "「开机自启动」= 在系统「启动」文件夹创建快捷方式（不写注册表），取消勾选即删除该快捷方式。<br>"
         "「创建桌面快捷方式」= 在桌面创建快捷方式；名称 / 图标可在 config.json 的 shortcut 段自定义。",
         "<b>Shortcuts</b><br>"
         "{float_key}&nbsp;&nbsp;Show / hide the floating window<br>"
-        "{select_key}&nbsp;&nbsp;Translate selected text (select text first)<br><br>"
+        "{select_key}&nbsp;&nbsp;Translate selected text (select text first)<br>"
+        "{voice_key}&nbsp;&nbsp;Voice input (press again to stop & recognize; translates and sends automatically)<br><br>"
         "<b>In the floating window</b><br>"
         "Enter&nbsp;&nbsp;Paste translation and send<br>"
         "Ctrl+Enter&nbsp;&nbsp;Paste only<br>"
         "Shift+Enter&nbsp;&nbsp;New line<br>"
         "Esc&nbsp;&nbsp;Cancel and hide<br>"
         'Click the "Chinese (Simplified) ⇄ English" badge in the title bar&nbsp;&nbsp;Swap source / target language<br>'
-        "Title-bar icons (hover to see what they do): globe = languages · pin = always on top · chevron = collapse / expand · ☰ = menu · ✕ = close<br>"
-        'Menu "Hotkey Settings…"&nbsp;&nbsp;Record and change the floating-window / selection hotkeys (applied instantly)<br>'
+        "Title-bar icons (hover to see what they do): globe = languages · smiley = insert emoji · pin = always on top · chevron = collapse / expand · clock = history · ☰ = menu · ✕ = close<br>"
+        'Menu "History…"&nbsp;&nbsp;Browse texts you translated before; double-click or click "Use Original" to load one again<br>'
+        'Menu "Hotkey Settings…"&nbsp;&nbsp;Record and change the floating-window / selection / voice hotkeys (applied instantly)<br>'
         "Drag the window border / corners&nbsp;&nbsp;Resize; the window grows as you type more lines and shrinks back when you delete<br><br>"
         "<b>Free engines</b><br>"
         "Caiyun → MyMemory → Google: Auto mode falls back in this order, moving to the next engine when one fails.<br>"
         "The free Caiyun token is rate-limited for short periods (about 1 minute); CC then falls back to MyMemory automatically.<br>"
         "Optional paid engine: OpenAI-compatible (fill base_url / api_key / model in config.json to enable).<br><br>"
+        "<b>Voice input</b><br>"
+        "Press {voice_key} to start recording (the window shows a live timer), press it again to stop and recognize; the recognized text fills the input box and is translated automatically, and when Auto-send is on the translation is pasted and sent with Enter.<br>"
+        "The maximum recording length is set by the speech engine's max_seconds; configure speech engines under \"speech\" in config.json (OpenAI-compatible /audio/transcriptions, or custom third-party speech engines).<br><br>"
         "<b>Portable app</b><br>"
         "No registry entries; settings live in config.json next to the program — copy the whole folder to use it on another PC.<br>"
         '"Launch at Startup" creates a shortcut in the Windows Startup folder (no registry); uncheck it to remove the shortcut.<br>'
@@ -480,12 +568,12 @@ _STRINGS: Dict[str, Tuple[str, str]] = {
         "边写边译 · 划词翻译 · 多引擎\n"
         "当前引擎：{engine}\n"
         "翻译方向：{source} → {target}\n"
-        "热键：{float_key} 浮窗 / {select_key} 划词\n"
+        "热键：{float_key} 浮窗 / {select_key} 划词 / {voice_key} 语音\n"
         "绿色软件：不写注册表，配置在程序同目录 config.json",
         "Write & translate · selection translation · multi-engine\n"
         "Current engine: {engine}\n"
         "Direction: {source} → {target}\n"
-        "Hotkeys: {float_key} floating window / {select_key} translate selection\n"
+        "Hotkeys: {float_key} floating window / {select_key} translate selection / {voice_key} voice input\n"
         "Portable: no registry entries; settings live in config.json next to the program",
     ),
     # ---- 划词弹窗 ----------------------------------------------------------
@@ -523,6 +611,8 @@ _STRINGS: Dict[str, Tuple[str, str]] = {
     "float.tip.collapse": ("收起为标题栏", "Collapse to title bar"),
     "float.tip.expand": ("展开输入区", "Expand input area"),
     "float.tip.close": ("关闭（Esc）", "Close (Esc)"),
+    "float.tip.history": ("历史记录", "History"),
+    "float.tip.emoji": ("插入 Emoji 表情", "Insert emoji"),
     "float.hint": (
         "Enter 上屏并发送 · Ctrl+Enter 仅上屏 · Shift+Enter 换行 · Esc 取消",
         "Enter paste & send · Ctrl+Enter paste only · Shift+Enter newline · Esc cancel",

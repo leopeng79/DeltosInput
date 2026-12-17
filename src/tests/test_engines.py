@@ -790,17 +790,25 @@ def test_clear_cache_empties_store(monkeypatch):
 
 
 # ---------------------------------------------------------------------------
-# 多语言支持（14 种语言，任意两种语言互译，共 182 个方向）
+# 多语言支持（18 种语言，任意两种语言互译，共 306 个方向）
 # ---------------------------------------------------------------------------
 def _all_pairs():
     return [(a, b) for a in engines.LANGUAGES for b in engines.LANGUAGES if a != b]
 
 
-def test_lang_tables_cover_fourteen_languages():
+def test_lang_tables_cover_eighteen_languages():
     assert list(engines.LANGUAGES) == [
         "zh-CN", "zh-TW", "en", "ja", "ko", "ms", "fil", "th", "id", "vi", "fr", "de", "es", "pt",
+        "ar", "hi", "tr", "bn",
     ]
-    assert len(_all_pairs()) == 14 * 13 == 182
+    assert len(_all_pairs()) == 18 * 17 == 306
+    # 语言菜单顺序：覆盖全部语言，且按英文语言名首字母（A–Z）排列
+    assert set(engines.LANGUAGE_MENU_ORDER) == set(engines.LANGUAGES)
+    assert len(engines.LANGUAGE_MENU_ORDER) == 18
+    assert list(engines.LANGUAGE_MENU_ORDER) == sorted(
+        engines.LANGUAGES, key=lambda code: engines.LANGUAGES[code].lower()
+    )
+    assert engines.LANGUAGE_MENU_ORDER[0] == "ar" and engines.LANGUAGE_MENU_ORDER[-1] == "vi"
     # 界面显示名必须覆盖全部语言（中文 / 英文两套）
     i18n.set_language("zh")
     for code in engines.LANGUAGES:
@@ -820,6 +828,14 @@ def test_lang_labels_for_new_languages():
     assert engines.pair_label("zh-CN", "th") == "简体中文%s泰语" % engines.PAIR_ARROW
     assert engines.pair_label("zh-CN", "pt") == "简体中文%s葡萄牙语" % engines.PAIR_ARROW
     assert engines.pair_label("de", "fr") == "德语%s法语" % engines.PAIR_ARROW
+    assert engines.pair_label("zh-CN", "ar") == "简体中文%s阿拉伯语" % engines.PAIR_ARROW
+    assert engines.pair_label("zh-CN", "hi") == "简体中文%s印地语" % engines.PAIR_ARROW
+    assert engines.pair_label("tr", "bn") == "土耳其语%s孟加拉语" % engines.PAIR_ARROW
+    i18n.set_language("en")
+    assert engines.badge_label("zh-CN", "ar") == "Chinese (Simplified)%sArabic" % engines.SWAP_SYMBOL
+    assert engines.pair_label("hi", "tr") == "Hindi%sTurkish" % engines.PAIR_ARROW
+    assert engines.pair_label("bn", "en") == "Bengali%sEnglish" % engines.PAIR_ARROW
+    i18n.set_language("zh")
     for src, tgt in _all_pairs():
         label = engines.pair_label(src, tgt)
         assert "Bahasa" not in label and "Filipino" not in label and "한국어" not in label
