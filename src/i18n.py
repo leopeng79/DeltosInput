@@ -244,6 +244,7 @@ _STRINGS: Dict[str, Tuple[str, str]] = {
         "界面语言已切换为简体中文",
         "Interface language switched to English",
     ),
+    "menu.hotkeys": ("快捷键设置…", "Hotkey Settings…"),
     "menu.help": ("使用帮助", "Help"),
     "menu.config": ("打开配置文件", "Open config.json"),
     "menu.about": ("关于 CC", "About CC"),
@@ -285,6 +286,39 @@ _STRINGS: Dict[str, Tuple[str, str]] = {
     "shortcut.created": ("已创建桌面快捷方式：{name}", "Desktop shortcut created: {name}"),
     "shortcut.err_no_target": ("缺少快捷方式目标程序", "Shortcut target program is missing"),
     "shortcut.err_write": ("无法写入快捷方式：{lnk}", "Could not write shortcut: {lnk}"),
+    # ---- 快捷键设置对话框 --------------------------------------------------
+    "hotkey.title": ("快捷键设置", "Hotkey Settings"),
+    "hotkey.desc": (
+        "点击按键框后按下新的组合键；录制中按 Esc 取消。",
+        "Click a key box and press the new shortcut; press Esc to cancel while recording.",
+    ),
+    "hotkey.float": ("边写边译浮窗", "Floating window"),
+    "hotkey.select": ("划词翻译", "Translate selection"),
+    "hotkey.recording": ("请按下快捷键…", "Press shortcut…"),
+    "hotkey.rules": (
+        "单键仅支持 F1–F24；字母、数字等普通按键需搭配 Ctrl / Alt / Shift / Win。",
+        "Single keys are limited to F1–F24; letters, digits and other regular keys must be combined with Ctrl / Alt / Shift / Win.",
+    ),
+    "hotkey.reset": ("恢复默认", "Reset to Defaults"),
+    "hotkey.cancel": ("取消", "Cancel"),
+    "hotkey.save": ("保存", "Save"),
+    "hotkey.err_modifier": (
+        "字母、数字等普通按键需要搭配 Ctrl / Alt / Shift / Win 使用",
+        "Letters, digits and other regular keys need Ctrl / Alt / Shift / Win",
+    ),
+    "hotkey.err_same": (
+        "两个功能不能使用同一个快捷键",
+        "The two actions cannot share the same shortcut",
+    ),
+    "hotkey.err_occupied": (
+        "快捷键 {key} 无法注册（可能已被其他程序占用），未保存修改",
+        "Could not register {key} (likely already in use by another program); changes were not saved",
+    ),
+    "hotkey.err_invalid": ("无法识别的快捷键：{key}", "Unrecognized shortcut: {key}"),
+    "hotkey.saved": (
+        "快捷键已更新：{float_key} 浮窗 / {select_key} 划词",
+        "Hotkeys updated: {float_key} floating window / {select_key} translate selection",
+    ),
     # ---- 帮助 / 关于 / 配置 ------------------------------------------------
     "help.title": ("使用帮助", "Help"),
     "help.body": (
@@ -297,7 +331,8 @@ _STRINGS: Dict[str, Tuple[str, str]] = {
         "Shift+Enter&nbsp;&nbsp;换行<br>"
         "Esc&nbsp;&nbsp;取消并隐藏<br>"
         "点击标题栏「简体中文 ⇄ English」&nbsp;&nbsp;交换源语言/目标语言<br>"
-        "标题栏图标（悬停显示名称）：地球 选语言 · 图钉 钉住/取消置顶 · 箭头 收起/展开 · ✕ 关闭<br>"
+        "标题栏图标（悬停显示作用）：地球 选语言 · 图钉 始终置顶 · 箭头 收起/展开 · ✕ 关闭<br>"
+        "菜单「快捷键设置…」&nbsp;&nbsp;录制并修改浮窗 / 划词热键（即时生效）<br>"
         "拖动窗口边框 / 四角&nbsp;&nbsp;调整大小；输入变多窗口自动增高，删减自动回落<br><br>"
         "<b>免费引擎</b><br>"
         "彩云小译 → MyMemory → Google，自动模式按此顺序回退，前一个失败自动换下一个。<br>"
@@ -315,8 +350,9 @@ _STRINGS: Dict[str, Tuple[str, str]] = {
         "Ctrl+Enter&nbsp;&nbsp;Paste only<br>"
         "Shift+Enter&nbsp;&nbsp;New line<br>"
         "Esc&nbsp;&nbsp;Cancel and hide<br>"
-        'Click the "Chinese ⇄ English" badge in the title bar&nbsp;&nbsp;Swap source / target language<br>'
-        "Title-bar icons (hover to see names): globe = language · pin = pin on top · chevron = collapse / expand · ✕ = close<br>"
+        'Click the "Chinese (Simplified) ⇄ English" badge in the title bar&nbsp;&nbsp;Swap source / target language<br>'
+        "Title-bar icons (hover to see what they do): globe = languages · pin = always on top · chevron = collapse / expand · ✕ = close<br>"
+        'Menu "Hotkey Settings…"&nbsp;&nbsp;Record and change the floating-window / selection hotkeys (applied instantly)<br>'
         "Drag the window border / corners&nbsp;&nbsp;Resize; the window grows as you type more lines and shrinks back when you delete<br><br>"
         "<b>Free engines</b><br>"
         "Caiyun → MyMemory → Google: Auto mode falls back in this order, moving to the next engine when one fails.<br>"
@@ -370,19 +406,11 @@ _STRINGS: Dict[str, Tuple[str, str]] = {
         "Type text here — the translation appears on the right…",
     ),
     "float.placeholder.preview": ("译文将在这里实时出现", "Translation appears here in real time"),
-    "float.tip.badge": (
-        "点击切换翻译方向（源语言 ⇄ 目标语言）",
-        "Click to swap translation direction (source ⇄ target)",
-    ),
-    "float.tip.lang": (
-        "翻译语言（选择源语言 / 目标语言）",
-        "Translation language (choose source / target)",
-    ),
-    "float.tip.pin": (
-        "钉住（始终置顶）\n不钉住时：点到浏览器等窗口后 CC 自动退到后面，不挡页面",
-        "Pin (always on top)\nWhen unpinned, CC steps behind when you click your browser or other windows, staying out of the way",
-    ),
-    "float.tip.collapse": ("收起为标题栏（不挡页面）", "Collapse to title bar (stays out of the way)"),
+    "float.tip.badge": ("交换源语言 / 目标语言", "Swap source / target language"),
+    "float.tip.lang": ("选择语言", "Choose languages"),
+    "float.tip.engine": ("翻译引擎", "Translation engine"),
+    "float.tip.pin": ("始终置顶", "Always on top"),
+    "float.tip.collapse": ("收起为标题栏", "Collapse to title bar"),
     "float.tip.expand": ("展开输入区", "Expand input area"),
     "float.tip.close": ("关闭（Esc）", "Close (Esc)"),
     "float.hint": (

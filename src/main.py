@@ -43,6 +43,7 @@ from PySide6.QtGui import (
 )
 from PySide6.QtWidgets import (
     QApplication,
+    QDialog,
     QMenu,
     QMessageBox,
     QSystemTrayIcon,
@@ -52,12 +53,14 @@ from PySide6.QtWidgets import (
 import autostart
 import config
 import engines
+import hotkey
 import i18n
 import shortcut
 import themes
 import win_input
 from hotkey import HotkeyThread
 from ui_float import FloatWindow, PoolTask, configure_pool
+from ui_hotkeys import HotkeyDialog
 from ui_popup import PopupWindow
 
 # ---------------------------------------------------------------------------
@@ -252,6 +255,8 @@ class AppController(QObject):
         self._action_auto_send: Optional[QAction] = None
         self._action_autostart: Optional[QAction] = None
         self._action_shortcut: Optional[QAction] = None
+        self._action_hotkeys: Optional[QAction] = None
+        self._hotkey_dialog: Optional[HotkeyDialog] = None
         self._engine_group: Optional[QActionGroup] = None
         self._src_lang_group: Optional[QActionGroup] = None
         self._tgt_lang_group: Optional[QActionGroup] = None
@@ -282,9 +287,13 @@ class AppController(QObject):
 
     # -- 右键菜单 ---------------------------------------------------------
     def _build_menu(self) -> None:
-        """构建托盘与浮窗共用的右键菜单（勾选与文案在 aboutToShow 时刷新）。"""
+        """构建托盘与浮窗共用的右键菜单（勾选与文案在 aboutToShow 时刷新）。
+
+        结构：常用操作 → 翻译与界面设置（子菜单）→ 快捷键设置 → 常规开关 → 帮助 → 退出。
+        """
         menu = QMenu()
 
+        # ---- 常用操作 ----
         self._action_float = menu.addAction(i18n.t("menu.open_float", key="F9"))
         self._action_float.triggered.connect(self._on_float_toggle)
         self._action_select = menu.addAction(i18n.t("menu.select", key="F8"))
@@ -293,6 +302,7 @@ class AppController(QObject):
         action_swap.triggered.connect(self._on_swap_languages)
         menu.addSeparator()
 
+        # ---- 翻译与界面设置（子菜单） ----
         # 翻译引擎（互斥勾选）
         engine_menu = menu.addMenu(i18n.t("menu.engine"))
         self._engine_group = QActionGroup(self)
@@ -332,32 +342,6 @@ class AppController(QObject):
                 self._tgt_lang_actions = store
                 group.triggered.connect(self._on_menu_tgt_lang_triggered)
 
-        menu.addSeparator()
-
-        self._action_auto_send = menu.addAction(i18n.t("menu.auto_send"))
-        self._action_auto_send.setCheckable(True)
-        self._action_auto_send.triggered.connect(self._on_toggle_auto_send)
-
-        self._action_autostart = menu.addAction(i18n.t("menu.autostart"))
-        self._action_autostart.setCheckable(True)
-        self._action_autostart.setToolTip(i18n.t("tip.autostart"))
-        self._action_autostart.setStatusTip(i18n.t("tip.autostart"))
-        self._action_autostart.triggered.connect(self._on_toggle_autostart)
-
-        self._action_shortcut = menu.addAction(i18n.t("menu.shortcut"))
-        self._action_shortcut.setToolTip(i18n.t("tip.shortcut"))
-        self._action_shortcut.setStatusTip(i18n.t("tip.shortcut"))
-        self._action_shortcut.triggered.connect(self._on_create_shortcut)
-
-        menu.addSeparator()
-
-        action_help = menu.addAction(i18n.t("menu.help"))
-        action_help.triggered.connect(self._show_help)
-        action_config = menu.addAction(i18n.t("menu.config"))
-        action_config.triggered.connect(self._open_config_file)
-        action_about = menu.addAction(i18n.t("menu.about"))
-        action_about.triggered.connect(self._show_about)
-
         # 界面语言（互斥勾选：跟随系统 / 简体中文 / English）
         ui_lang_menu = menu.addMenu(i18n.t("menu.ui_lang"))
         self._ui_lang_group = QActionGroup(self)
@@ -383,6 +367,40 @@ class AppController(QObject):
             theme_menu.addAction(action)
             self._theme_actions[name] = action
         self._theme_group.triggered.connect(self._on_menu_theme_triggered)
+
+        menu.addSeparator()
+
+        # ---- 快捷键设置 ----
+        self._action_hotkeys = menu.addAction(i18n.t("menu.hotkeys"))
+        self._action_hotkeys.triggered.connect(self._on_menu_hotkeys)
+
+        menu.addSeparator()
+
+        # ---- 常规开关 ----
+        self._action_auto_send = menu.addAction(i18n.t("menu.auto_send"))
+        self._action_auto_send.setCheckable(True)
+        self._action_auto_send.triggered.connect(self._on_toggle_auto_send)
+
+        self._action_autostart = menu.addAction(i18n.t("menu.autostart"))
+        self._action_autostart.setCheckable(True)
+        self._action_autostart.setToolTip(i18n.t("tip.autostart"))
+        self._action_autostart.setStatusTip(i18n.t("tip.autostart"))
+        self._action_autostart.triggered.connect(self._on_toggle_autostart)
+
+        self._action_shortcut = menu.addAction(i18n.t("menu.shortcut"))
+        self._action_shortcut.setToolTip(i18n.t("tip.shortcut"))
+        self._action_shortcut.setStatusTip(i18n.t("tip.shortcut"))
+        self._action_shortcut.triggered.connect(self._on_create_shortcut)
+
+        menu.addSeparator()
+
+        # ---- 帮助 ----
+        action_help = menu.addAction(i18n.t("menu.help"))
+        action_help.triggered.connect(self._show_help)
+        action_config = menu.addAction(i18n.t("menu.config"))
+        action_config.triggered.connect(self._open_config_file)
+        action_about = menu.addAction(i18n.t("menu.about"))
+        action_about.triggered.connect(self._show_about)
 
         menu.addSeparator()
 
@@ -502,13 +520,23 @@ class AppController(QObject):
         # 首次启动直接显示浮窗，方便用户看到界面
         self.float_window.activate(win_input.get_foreground_window())
 
-    def _start_hotkeys(self) -> None:
-        """注册全局热键：浮窗与划词各自带「单键优先」的候选回退链。"""
+    def _start_hotkeys(self, use_fallback: bool = True) -> None:
+        """注册全局热键。
+
+        Args:
+            use_fallback: True 时在配置热键被占用后按「单键优先」候选链顺延（启动时使用）；
+                False 时只注册配置里指定的热键（快捷键设置对话框保存后使用，
+                保证「保存的键 = 生效的键」）。
+        """
         float_key = str(self._cfg.get("float_hotkey", "F9") or "F9")
         select_key = str(self._cfg.get("select_hotkey", "F8") or "F8")
 
-        float_candidates = _dedupe_keys([float_key] + FLOAT_FALLBACK_HOTKEYS)
-        select_candidates = _dedupe_keys([select_key] + SELECT_FALLBACK_HOTKEYS)
+        if use_fallback:
+            float_candidates = _dedupe_keys([float_key] + FLOAT_FALLBACK_HOTKEYS)
+            select_candidates = _dedupe_keys([select_key] + SELECT_FALLBACK_HOTKEYS)
+        else:
+            float_candidates = [float_key]
+            select_candidates = [select_key]
 
         bindings = [
             (float_candidates, self.float_toggle_requested.emit),
@@ -521,6 +549,109 @@ class AppController(QObject):
         )
         self._hotkeys.start()
         self._hotkeys.ready.wait(timeout=2.0)
+
+    def _stop_hotkeys(self) -> None:
+        """停止当前热键线程并等待其注销热键。"""
+        if self._hotkeys is None:
+            return
+        try:
+            self._hotkeys.stop()
+            self._hotkeys.join(timeout=1.5)
+        except Exception:  # noqa: BLE001 - 退出/重注册流程不应抛异常
+            pass
+        self._hotkeys = None
+
+    def _restart_hotkeys(self, use_fallback: bool = True) -> str:
+        """按当前配置重新注册热键，返回未能按期望注册的热键（全部成功返回空串）。
+
+        Args:
+            use_fallback: 是否允许候选回退链，见 :meth:`_start_hotkeys`。
+
+        Returns:
+            注册失败或被回退的热键描述；全部按期望生效时为空字符串。
+        """
+        self._stop_hotkeys()
+        self._bound_keys.clear()
+        self._start_hotkeys(use_fallback=use_fallback)
+        thread = self._hotkeys
+        if thread is None:
+            return str(self._cfg.get("float_hotkey", "F9") or "F9")
+        expected = [
+            str(self._cfg.get("float_hotkey", "F9") or "F9"),
+            str(self._cfg.get("select_hotkey", "F8") or "F8"),
+        ]
+        for spec in expected:
+            actual = thread.bound.get(spec)
+            if actual is None or actual.strip().lower() != spec.strip().lower():
+                return spec
+        return ""
+
+    def apply_hotkeys(self, float_key: str, select_key: str) -> Tuple[bool, str]:
+        """应用新的全局热键：校验 → 写配置 → 重新注册；失败时回滚并返回错误文案。
+
+        Args:
+            float_key: 新的浮窗热键，例如 ``F9`` / ``Ctrl+Alt+F9``。
+            select_key: 新的划词热键，例如 ``F8``。
+
+        Returns:
+            ``(是否成功, 失败原因)``；成功时原因为空串。
+        """
+        float_key = str(float_key or "").strip()
+        select_key = str(select_key or "").strip()
+        for spec in (float_key, select_key):
+            try:
+                hotkey.parse_hotkey(spec)
+            except ValueError:
+                return False, i18n.t("hotkey.err_invalid", key=spec)
+        if float_key.lower() == select_key.lower():
+            return False, i18n.t("hotkey.err_same")
+
+        old_float = str(self._cfg.get("float_hotkey", "F9") or "F9")
+        old_select = str(self._cfg.get("select_hotkey", "F8") or "F8")
+        if (
+            float_key.lower() == old_float.strip().lower()
+            and select_key.lower() == old_select.strip().lower()
+        ):
+            return True, ""
+
+        self._cfg["float_hotkey"] = float_key
+        self._cfg["select_hotkey"] = select_key
+        config.save_config(self._cfg)
+        failed = self._restart_hotkeys(use_fallback=False)
+        if failed:
+            self._cfg["float_hotkey"] = old_float
+            self._cfg["select_hotkey"] = old_select
+            config.save_config(self._cfg)
+            self._restart_hotkeys(use_fallback=True)
+            self._refresh_key_labels()
+            return False, i18n.t("hotkey.err_occupied", key=failed)
+
+        self._refresh_key_labels()
+        new_float, new_select = self._display_keys()
+        self._notify(
+            i18n.t("app.name"),
+            i18n.t("hotkey.saved", float_key=new_float, select_key=new_select),
+            warning=False,
+        )
+        return True, ""
+
+    def _on_menu_hotkeys(self) -> None:
+        """菜单「快捷键设置…」：打开对话框，保存后立即应用；注册失败时留在对话框内提示。"""
+        float_key, select_key = self._display_keys()
+        ui_cfg = self._cfg.get("ui")
+        theme = themes.normalize(ui_cfg.get("theme") if isinstance(ui_cfg, dict) else None)
+        dialog = HotkeyDialog(self._dialog_parent(), float_key, select_key, theme)
+        self._hotkey_dialog = dialog
+        try:
+            while dialog.exec() == QDialog.DialogCode.Accepted:
+                new_float, new_select = dialog.values()
+                ok, message = self.apply_hotkeys(new_float, new_select)
+                if ok:
+                    return
+                QMessageBox.warning(dialog, i18n.t("hotkey.title"), message)
+        finally:
+            self._hotkey_dialog = None
+            dialog.deleteLater()
 
     def _on_hotkey_bound(self, primary: str, actual: str) -> None:
         """热键注册成功回调（在热键线程中执行）：记录实际键并转投主线程刷新界面。
@@ -584,11 +715,7 @@ class AppController(QObject):
 
     def shutdown(self) -> None:
         """停止热键线程、隐藏托盘与窗口。"""
-        if self._hotkeys is not None:
-            try:
-                self._hotkeys.stop()
-            except Exception:  # noqa: BLE001 - 退出流程不应抛异常
-                pass
+        self._stop_hotkeys()
         if self._tray is not None:
             try:
                 self._tray.hide()
@@ -1017,6 +1144,20 @@ def _run_check(app: QApplication, controller: AppController) -> int:
         controller.apply_theme(theme0)
         app.processEvents()
         assert float_window.styleSheet() == themes.float_qss(theme0), "界面风格未恢复"
+
+        # 快捷键设置对话框自检：构造、默认值、错误提示（不触碰真实热键）
+        assert controller._action_hotkeys is not None, "菜单缺少快捷键设置"
+        dialog = HotkeyDialog(
+            None,
+            controller._cfg.get("float_hotkey", "F9"),
+            controller._cfg.get("select_hotkey", "F8"),
+            theme0,
+        )
+        dialog.reset_defaults()
+        assert dialog.values() == ("F9", "F8"), "快捷键默认值异常"
+        dialog.show_error("check")
+        dialog.deleteLater()
+        app.processEvents()
 
         controller.shutdown()
     except Exception as exc:  # noqa: BLE001 - 自检失败要给出明确退出码

@@ -6,10 +6,40 @@ this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
-### Documentation
+## [0.3.0] - 2026-12-17
 
-- Added a **Platform support** section to `README.md` and `README.zh-CN.md`: only Windows 10/11
-  (x64) is supported today; macOS and Linux are not supported yet (macOS port is on the roadmap).
+Professional interface polish and editable hotkeys.
+
+### Added
+
+- **Hotkey Settings dialog** — tray / context menu → **Hotkey Settings…** lets you record new
+  global hotkeys for the floating window and for selection translation: click a key box and press
+  the new combination (`F1`–`F24` as single keys, or any key with `Ctrl` / `Alt` / `Shift` / `Win`),
+  press `Esc` to cancel recording, and use **Reset to Defaults** to restore `F9` / `F8`. Invalid
+  input (bare letters/digits, duplicate hotkeys) is explained inline; saving re-registers the
+  hotkeys immediately and **rolls back** with a clear message if a key is already taken by
+  another program.
+- **Settings dialog follows the active theme** — the dialog is styled from the same palette as the
+  floating window and popup (light, dark and gradient styles all supported).
+- **Grouped tray / context menu** — common actions first, then translation & appearance
+  sub-menus (Engine, Language → Source / Target, Interface Language, Interface Style), then
+  Hotkey Settings, general switches (auto-send, launch at startup, desktop shortcut), Help, Quit.
+
+### Changed
+
+- **Concise hover tooltips** — title-bar icons now show short descriptions
+  (Swap source / target language · Choose languages · Always on top · Collapse to title bar ·
+  Close), and the engine drop-down has its own tooltip (Translation engine).
+- **Footer hint auto-hides** — when the window is too narrow (or the status message is long),
+  the shortcut hint line hides so the status text is always shown in full.
+- **Selection popup footer wraps** instead of clipping with long engine names.
+- Help text updated for the new tooltips, the `Chinese (Simplified) ⇄ English` badge and the
+  Hotkey Settings entry.
+
+### Tests
+
+- 229 automated tests (up from 219), adding `tests/test_hotkeys_ui.py` for key capture, dialog
+  validation, hotkey apply / rollback, menu structure and footer hint visibility.
 
 ## [0.2.0] - 2026-12-17
 
@@ -103,5 +133,6 @@ First public release.
 - **English and Chinese docs** — `README.md`, `README.zh-CN.md`, and `docs/DEVELOPMENT.zh-CN.md`
   (detailed developer notes).
 
+[0.3.0]: https://github.com/leopeng79/cc-input/releases/tag/v0.3.0
 [0.2.0]: https://github.com/leopeng79/cc-input/releases/tag/v0.2.0
 [0.1.0]: https://github.com/leopeng79/cc-input/releases/tag/v0.1.0

@@ -524,6 +524,7 @@ class FloatWindow(QWidget):
         if index >= 0:
             self._engine_combo.setCurrentIndex(index)
         self._engine_combo.currentIndexChanged.connect(self._on_engine_changed)
+        self._engine_combo.setToolTip(i18n.t("float.tip.engine"))
         # 引擎名较长（含自定义引擎）时不压缩，由 _ensure_min_width 负责加宽窗口
         self._engine_combo.setSizePolicy(
             QSizePolicy.Policy.Fixed, self._engine_combo.sizePolicy().verticalPolicy()
@@ -671,8 +672,37 @@ class FloatWindow(QWidget):
             target = self._desired_window_height()
             if self.height() != target:
                 self.resize(self.width(), target)
+            self._update_hint_visibility()
         finally:
             self._suppress_resize = False
+
+    def _update_hint_visibility(self) -> None:
+        """底部提示文案空间不足时自动隐藏，优先保证左侧状态文字完整显示。"""
+        if self._footer is None or self._hint_label is None or self._status is None:
+            return
+        if self._collapsed:
+            return
+        footer_layout = self._footer.layout()
+        spacing = 8
+        inner = 0
+        if footer_layout is not None:
+            spacing = footer_layout.spacing()
+            fm = footer_layout.contentsMargins()
+            inner = fm.left() + fm.right()
+        card_h = 0
+        if self._card_layout is not None:
+            cm = self._card_layout.contentsMargins()
+            card_h = cm.left() + cm.right()
+        outer_h = 0
+        root = self.layout()
+        if root is not None:
+            om = root.contentsMargins()
+            outer_h = om.left() + om.right()
+        available = self.width() - inner - card_h - outer_h
+        needed = self._status.sizeHint().width() + spacing + self._hint_label.sizeHint().width()
+        show_hint = needed <= available
+        if self._hint_label.isVisible() != show_hint:
+            self._hint_label.setVisible(show_hint)
 
     def _min_window_width(self) -> int:
         """标题栏完整显示（不截断徽标 / 引擎下拉框）所需的最小窗口宽度。
@@ -1115,9 +1145,11 @@ class FloatWindow(QWidget):
         for code, action in self._tgt_actions.items():
             action.setText(i18n.lang_name(code))
         self._preview.setPlaceholderText(i18n.t("float.placeholder.preview"))
+        self._engine_combo.setToolTip(i18n.t("float.tip.engine"))
         self.refresh_lang_badge()
         if not self._inflight and not self._translated_text:
             self._set_status(i18n.t("float.status.ready"))
+        self._update_hint_visibility()
 
     def set_context_menu(self, menu: QMenu) -> None:
         """挂载与托盘共用的右键菜单。
@@ -1150,6 +1182,7 @@ class FloatWindow(QWidget):
         self._status_error = bool(error)
         self._status.setText(text)
         self._status.setStyleSheet("color: %s;" % themes.status_color(self._theme, bool(error)))
+        self._update_hint_visibility()
 
     def _place_near_cursor(self) -> None:
         """把浮窗移动到鼠标附近，并 clamp 到屏幕可用区域内。"""
@@ -1370,6 +1403,7 @@ class FloatWindow(QWidget):
                 self._fit_body()
             finally:
                 self._suppress_resize = False
+        self._update_hint_visibility()
 
     def leaveEvent(self, event) -> None:
         """鼠标离开窗口：恢复默认指针。

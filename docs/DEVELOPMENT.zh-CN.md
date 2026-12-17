@@ -1,4 +1,4 @@
-# CC 输入法（边写边译 · 划词翻译 · 多引擎）v0.2.0
+# CC 输入法（边写边译 · 划词翻译 · 多引擎）v0.3.0
 
 一个 Windows 桌面小工具：**打中文的同时在右侧实时看到译文**，按 Enter 一键把译文上屏发送；
 **选中任意文本按快捷键，弹窗显示译文**。带托盘、共享右键菜单、多引擎自动回退。
@@ -193,7 +193,8 @@ C:\Python314\python.exe src\build_installer.py
 | `翻译引擎` ▸ | 互斥勾选：自动（智能回退）/ 彩云小译 / MyMemory / Google / OpenAI 兼容 / 已配置的自定义引擎 |
 | `翻译语言` ▸ | 「源语言 ▸」「目标语言 ▸」两个子菜单，各自互斥勾选 **14 种语言**（简体中文 / 繁體中文 / English / 日本語 / 韩语 / 马来语 / 菲律宾语 / 泰语 / 印尼语 / 越南语 / 法语 / 德语 / 西班牙语 / 葡萄牙语）；选到与另一侧相同的语言时两侧自动对调 |
 | `界面语言` ▸ | 互斥勾选 `跟随系统` / `简体中文` / `English` |
-| `界面风格` ▸ | 互斥勾选 `跟随系统` / `马卡龙` / `莫兰迪` / `赛博朋克` / `GTA6` / `像素`（默认跟随系统），立即生效并写回 `config.json` 的 `ui.theme` |
+| `界面风格` ▸ | 互斥勾选 `系统默认` / `马卡龙色` / `莫兰迪色` / `赛博风` / `GTA6 风` / `像素风`，立即生效并写回 `config.json` 的 `ui.theme` |
+| `快捷键设置…` | 打开快捷键设置对话框：点击按键框后直接按下新组合键录制（单键仅 F1–F24，其余需搭配 Ctrl / Alt / Shift / Win），Esc 取消录制，「恢复默认」回到 F9 / F8；保存后立即重新注册全局热键，若被占用则**回滚并提示**（见下） |
 | `自动发送（上屏后按回车）` | 可勾选；关闭后 Enter 只上屏不发送回车 |
 | `开机自启动（启动文件夹快捷方式）` | 可勾选；在 `%APPDATA%\Microsoft\Windows\Start Menu\Programs\Startup\` 创建 / 删除 `CC输入法.lnk`（**不写注册表**；绿色版目标 = `CC输入法.exe`，源码运行目标 = `pythonw.exe "main.py"`） |
 | `创建桌面快捷方式` | 立即在桌面创建指向当前程序的快捷方式：默认名 `CC输入法.lnk`、用程序自带图标；名称 / 图标可在 `config.json` 的 `shortcut` 段自定义（`name` / `icon`），成功后托盘气泡提示。只写 `.lnk` 文件，不写注册表 |
@@ -201,6 +202,10 @@ C:\Python314\python.exe src\build_installer.py
 | `打开配置文件` | 用系统默认程序打开 `config.json` |
 | `关于 CC` | 带 logo 的关于框：版本、当前引擎、翻译方向、热键 |
 | `退出` | 停止热键线程并退出 |
+
+菜单按功能分组并用分隔线隔开：常用操作 → 翻译与界面设置（子菜单）→ 快捷键设置 → 常规开关 → 帮助 → 退出。
+
+**快捷键设置对话框（`ui_hotkeys.py`）**：模态对话框，样式跟随当前界面风格（`themes.dialog_qss`）。两行分别为「边写边译浮窗」与「划词翻译」；点击按键框进入录制态（蓝框高亮 + 「请按下快捷键…」），按下组合键即写入，`Esc` 取消录制；裸字母 / 数字 / 空格等单键会被拒绝并提示需搭配修饰键（避免抢占正常打字），与另一项重复也会提示。保存时 `AppController.apply_hotkeys()` 先校验 → 写配置 → 用**无回退链**方式重新注册（保证保存的键 = 生效的键）；若 `RegisterHotKey` 失败则恢复旧配置、按启动时的回退链重新注册并返回错误文案，对话框保持打开并弹窗提示。
 
 切换引擎 / 翻译语言 / 界面语言 / 界面风格 / 点击徽标交换方向，都会立刻写回 `config.json`、同步浮窗的下拉框、语言徽标、主题与占位文案；浮窗可见且输入非空时**立即重译**。
 
@@ -228,8 +233,8 @@ C:\Python314\python.exe src\build_installer.py
 
 | 字段 | 说明 |
 | --- | --- |
-| `float_hotkey` | 浮窗热键，默认 `F9`（单键）；也可写 `F10`、`Ctrl+Alt+F9`、`Win+Shift+S` |
-| `select_hotkey` | 划词翻译热键，默认 `F8`（单键） |
+| `float_hotkey` | 浮窗热键，默认 `F9`（单键）；也可写 `F10`、`Ctrl+Alt+F9`、`Win+Shift+S`；可在菜单「快捷键设置…」里录制修改 |
+| `select_hotkey` | 划词翻译热键，默认 `F8`（单键）；可在菜单「快捷键设置…」里录制修改 |
 | `source_lang` | 浮窗的源语言，默认 `zh-CN`（与 `target_lang` 组成翻译方向，点徽标或菜单「⇄ 交换源语言/目标语言」可互换） |
 | `target_lang` | 浮窗的目标语言，默认 `en`；可选 `zh-CN` / `zh-TW` / `en` / `ja` / `ko` / `ms` / `fil` / `th` / `id` / `vi` / `fr` / `de` / `es` / `pt` |
 | `engine` | `auto` / `caiyun` / `mymemory` / `google` / `openai`，或 `custom_engines` 中自定义引擎的 `key` |
@@ -372,13 +377,14 @@ src/
   win_input.py      剪贴板 / SendInput / 前台窗口 / 光标位置（纯 Python）
   engines.py        翻译引擎层：内置引擎 + 自定义引擎 + 语言注册表(14 语言) + 回退 + 缓存 + 分句（纯 Python）
   themes.py         界面风格：6 套主题调色板 + QSS 模板（带 lru_cache）+ 图标四态配色
-  ui_float.py       F9 浮窗（PySide6）
+  ui_float.py       F9 浮窗（PySide6）：标题栏图标、语言徽标、动态最小宽度、底部提示自适应
   ui_popup.py       划词弹窗（PySide6）
+  ui_hotkeys.py     快捷键设置对话框（录制 / 校验 / 恢复默认，跟随主题）
   build_green.py    构建绿色版：PyInstaller onedir → ../dist/CC输入法/
   installer.py      绿色安装器（Tkinter 向导 + 静默模式，不写注册表）
   build_installer.py 构建安装版：PyInstaller onefile（内嵌绿色版 payload）→ ../dist/CC输入法-安装版.exe
   assets/           产品图标：cc.ico / cc_256.png / cc_logo.png / cc_64.png / cc_32.png（专业版蓝色渐变双 C 图标）
-  tests/            QA 测试（pytest）：核心/引擎/界面/国际化/主题/自定义引擎
+  tests/            QA 测试（pytest）：核心/引擎/界面/国际化/主题/自定义引擎/快捷键
   requirements.txt  依赖
   config.json       运行时配置（首次运行生成）
   start.bat          双击启动
@@ -434,4 +440,5 @@ Logo 矢量源文件在发布仓库的 `docs/images/`：`logo.svg`（浅色底�
 6. 极少数情况下剪贴板被其他程序长时间占用，会导致本次粘贴失败（不影响程序运行）。
 7. 「开机自启动」是在当前用户的「启动」文件夹里创建 / 删除 `CC输入法.lnk` 快捷方式（**不写注册表**，不需要管理员权限）；若启动文件夹不可写会弹窗提示并自动取消勾选。
 8. 桌面快捷方式 `CC输入法.lnk` 里写的是**生成时那台机器**的 `pythonw.exe` 绝对路径与代码目录绝对路径：换机器或换了 Python 版本后，请重新执行一次 `python create_shortcut.py`（需 `pip install pylnk3`）。绿色版 / 安装版没有这个问题——它们的快捷方式指向安装目录里的 `CC输入法.exe`。
-9. 绿色版目录 124.51 MB（PySide6 运行时占绝大部分：Qt6Core/Gui/Widgets、`opengl32sw.dll` 20.6 MB、Qt 翻译 7 MB 等）；为稳妥起见没有删 `opengl32sw.dll` 与 Qt 自带翻译，如需极致瘦身可手工删掉 `_internal/PySide6/opengl32sw.dll`（仅影响无显卡驱动的虚拟机回退渲染）。
+9. 全局热键的单键仅允许 `F1`–`F24`；字母、数字、空格等普通按键必须搭配 `Ctrl` / `Alt` / `Shift` / `Win`（快捷键设置对话框会直接拦截，避免抢占正常打字）。启动时若配置的热键被占用会按候选链自动顺延（浮窗 `F9 → F10 → F6 → Ctrl+Alt+F9`，划词 `F8 → F7 → F4 → Ctrl+Alt+T`）；在快捷键设置里保存的新键被占用时会回滚并提示，不会静默换键。
+10. 绿色版目录 124.45 MB（PySide6 运行时占绝大部分：Qt6Core/Gui/Widgets、`opengl32sw.dll` 20.6 MB、Qt 翻译 7 MB 等）；为稳妥起见没有删 `opengl32sw.dll` 与 Qt 自带翻译，如需极致瘦身可手工删掉 `_internal/PySide6/opengl32sw.dll`（仅影响无显卡驱动的虚拟机回退渲染）。

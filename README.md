@@ -49,7 +49,8 @@ switch back. CC Input keeps the translation **next to your cursor**:
 | **Six interface styles** | System default, Macaron, Morandi, Cyberpunk, GTA6 sunset, Pixel — switch live from the tray menu. |
 | **Bilingual UI** | 简体中文 / English, follows the system language, switchable live from the tray menu. |
 | **Unobtrusive window** | Auto height (2–8 lines), collapse to title bar, pin on top (off by default), drag borders/corners to resize. |
-| **Icon-only title bar** | Globe (language menu), pin, collapse/expand, close — hover for tooltips. |
+| **Icon-only title bar** | Globe (choose languages), pin (always on top), collapse/expand, close — concise hover tooltips; the engine drop-down has one too. |
+| **Editable hotkeys** | Menu → **Hotkey Settings…**: click a key box and press the new combination to record it, with validation, one-click reset and instant apply; rolls back with a message if the key is already taken. |
 | **Customizable shortcut** | Create a desktop shortcut from the menu; customize its name and icon. |
 | **Portable & private** | No registry entries; config stays in a local JSON file. |
 
@@ -74,8 +75,8 @@ Grab the latest release from the [Releases](https://github.com/leopeng79/cc-inpu
 
 | Package | Description |
 | --- | --- |
-| `CC-Input-v0.2.0-win64-portable.zip` | Portable folder — unzip anywhere and run `CC输入法.exe`. Nothing else to install. |
-| `CC-Input-Setup-v0.2.0.exe` | Single-file installer wizard (still portable: no registry entries). Supports silent install / uninstall. |
+| `CC-Input-v0.3.0-win64-portable.zip` | Portable folder — unzip anywhere and run `CC输入法.exe`. Nothing else to install. |
+| `CC-Input-Setup-v0.3.0.exe` | Single-file installer wizard (still portable: no registry entries). Supports silent install / uninstall. |
 
 > Windows 10 / 11 (64-bit). Translation requires an internet connection.
 
@@ -109,9 +110,21 @@ Requires Python 3.13+ with PySide6 (Qt 6), `requests`, `pywin32` and `pylnk3` (s
   you click away. **Collapse** shrinks it to the title bar. Drag any border or corner to resize.
 - The window grows as you type more lines and shrinks back when you delete (2–8 lines visible).
 
-**Tray menu** (right-click the tray icon): open window, translate selection, swap languages,
-translation engine, translation language (source / target), auto-send, launch at startup, create
-desktop shortcut, help, open `config.json`, about, **interface language**, **interface style**, quit.
+**Tray menu** (right-click the tray icon, grouped by function): open window, translate selection,
+swap languages ｜ translation engine, translation language (source / target), **interface language**,
+**interface style** ｜ **Hotkey Settings…** ｜ auto-send, launch at startup, create desktop shortcut ｜
+help, open `config.json`, about ｜ quit.
+
+**Hotkey Settings**: choose **Hotkey Settings…** from the menu, click the key box for the floating
+window or for selection translation and press the new combination (single keys are limited to
+`F1`–`F24`; letters, digits, Space, etc. need `Ctrl` / `Alt` / `Shift` / `Win`; press `Esc` to
+cancel recording). **Save** re-registers the global hotkeys immediately; if a key is already used
+by another program, the previous hotkeys are restored and a message explains why. The dialog is
+styled with the active interface theme.
+
+<p align="center">
+  <img src="docs/images/hotkeys.png" alt="Hotkey Settings dialog" width="460" />
+</p>
 
 ## Translation engines
 
@@ -216,7 +229,7 @@ with defaults on first run:
 
 | Key | Description |
 | --- | --- |
-| `float_hotkey` / `select_hotkey` | Global hotkeys for the floating window / selection translation. Default `F9` / `F8`; combos such as `Ctrl+Alt+F9` are supported. |
+| `float_hotkey` / `select_hotkey` | Global hotkeys for the floating window / selection translation. Default `F9` / `F8`; combos such as `Ctrl+Alt+F9` are supported. Editable from **Hotkey Settings…** in the menu. |
 | `source_lang` / `target_lang` | Translation direction: `zh-CN`, `zh-TW`, `en`, `ja`, `ko`, `ms`, `fil`, `th`, `id`, `vi`, `fr`, `de`, `es`, `pt` (any two different languages). |
 | `engine` | `auto` / `caiyun` / `mymemory` / `google` / `openai` / any `custom_engines` key. |
 | `auto_send` | Send Enter after pasting the translation. |

@@ -397,3 +397,95 @@ QTextBrowser#bodyText {
             "field_text": p["field_text"],
         }
     )
+
+
+@lru_cache(maxsize=16)
+def dialog_qss(name: str) -> str:
+    """生成设置类对话框（快捷键设置等）的样式表，跟随当前界面风格（结果按风格名缓存）。
+
+    Args:
+        name: 风格名，见 :data:`THEME_ORDER`。
+
+    Returns:
+        可直接传给 ``QDialog.setStyleSheet`` 的 QSS 字符串。
+    """
+    p = palette(name)
+    radius = max(6, int(p["radius"]) - 2)
+    return (
+        """
+QDialog#settingsDialog {
+    background: %(bg)s;
+}
+%(font)sQLabel#dialogTitle {
+    color: %(title)s;
+    font-size: 16px;
+    font-weight: 600;
+}
+QLabel#dialogDesc {
+    color: %(muted)s;
+    font-size: 12px;
+}
+QLabel#fieldLabel {
+    color: %(text)s;
+    font-size: 13px;
+}
+QPushButton#hotkeyEdit {
+    color: %(field_text)s;
+    background: %(field_bg)s;
+    border: 1px solid %(field_border)s;
+    border-radius: %(radius)spx;
+    padding: 7px 12px;
+    font-size: 13px;
+    min-width: 180px;
+    text-align: center;
+}
+QPushButton#hotkeyEdit:hover { border-color: %(accent)s; }
+QPushButton#hotkeyEdit[recording="true"] {
+    border: 2px solid %(accent)s;
+    background: %(badge_bg)s;
+    color: %(badge_text)s;
+}
+QLabel#errorLabel {
+    color: %(error)s;
+    font-size: 12px;
+}
+QPushButton#dialogButton {
+    color: %(text)s;
+    background: %(field_bg)s;
+    border: 1px solid %(border)s;
+    border-radius: %(radius)spx;
+    padding: 6px 16px;
+    font-size: 13px;
+}
+QPushButton#dialogButton:hover { border-color: %(accent)s; }
+QPushButton#primaryButton {
+    color: %(badge_text)s;
+    background: %(badge_bg)s;
+    border: 1px solid %(accent)s;
+    border-radius: %(radius)spx;
+    padding: 6px 18px;
+    font-size: 13px;
+    font-weight: 600;
+}
+QPushButton#primaryButton:hover { background: %(badge_hover)s; }
+QPushButton#primaryButton:pressed { background: %(badge_press)s; }
+"""
+        % {
+            "bg": p["bg"],
+            "title": p["title"],
+            "text": p["text"],
+            "muted": p["muted"],
+            "field_text": p["field_text"],
+            "field_bg": p["field_bg"],
+            "field_border": p["field_border"],
+            "border": p["border"],
+            "accent": p["accent"],
+            "badge_bg": p["badge_bg"],
+            "badge_text": p["badge_text"],
+            "badge_hover": p["badge_hover"],
+            "badge_press": p["badge_press"],
+            "error": p["error"],
+            "radius": radius,
+            "font": _font_rule(p),
+        }
+    )

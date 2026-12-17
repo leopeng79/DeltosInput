@@ -123,7 +123,7 @@ CACHE_MAX_SIZE = 200
 RETRY_BACKOFF_SECONDS = 0.6
 
 #: 应用版本号（唯一来源：User-Agent、关于框、--version 均取自这里）
-APP_VERSION = "0.2.0"
+APP_VERSION = "0.3.0"
 
 USER_AGENT = (
     "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "

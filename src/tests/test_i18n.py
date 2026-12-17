@@ -148,11 +148,12 @@ def test_float_window_builds_in_english(qapp, gui_cfg):
     assert window._hint_label.text().startswith("Enter paste & send")
     assert window._input_edit.placeholderText().startswith("Type Chinese here")
     assert window._preview.placeholderText() == "Translation appears here in real time"
-    assert window._lang_badge.toolTip().startswith("Click to swap")
-    assert window._lang_btn.toolTip().startswith("Translation language")
-    assert window._pin_btn.toolTip().startswith("Pin (always on top)")
-    assert window._collapse_btn.toolTip() == "Collapse to title bar (stays out of the way)"
+    assert window._lang_badge.toolTip() == "Swap source / target language"
+    assert window._lang_btn.toolTip() == "Choose languages"
+    assert window._pin_btn.toolTip() == "Always on top"
+    assert window._collapse_btn.toolTip() == "Collapse to title bar"
     assert window._close_btn.toolTip() == "Close (Esc)"
+    assert window._engine_combo.toolTip() == "Translation engine"
     # 引擎下拉与语言菜单：英文
     texts = [window._engine_combo.itemText(i) for i in range(window._engine_combo.count())]
     assert texts[0] == "Auto" and "Caiyun" in texts

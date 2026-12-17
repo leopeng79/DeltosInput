@@ -98,6 +98,7 @@ class PopupWindow(QWidget):
 
         self._footer = QLabel(card)
         self._footer.setObjectName("footerLabel")
+        self._footer.setWordWrap(True)
 
         layout.addWidget(self._src_label)
         layout.addWidget(self._body, 1)

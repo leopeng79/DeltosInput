@@ -203,9 +203,10 @@ def test_float_window_has_all_controls(qapp, cfg):
         assert not button.icon().isNull()
         assert button.toolTip()
         assert button.width() == button.height() == ui_float._ICON_BTN_SIZE
-    assert "翻译语言" in window._lang_btn.toolTip()
-    assert window._pin_btn.isCheckable() and "钉住" in window._pin_btn.toolTip()
-    assert "收起" in window._collapse_btn.toolTip()
+    assert window._lang_btn.toolTip() == "选择语言"
+    assert window._pin_btn.isCheckable() and window._pin_btn.toolTip() == "始终置顶"
+    assert window._collapse_btn.toolTip() == "收起为标题栏"
+    assert window._engine_combo.toolTip() == "翻译引擎"
     window.deleteLater()
     qapp.processEvents()
 
