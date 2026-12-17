@@ -1,0 +1,26 @@
+{
+  "float_hotkey": "F9",
+  "select_hotkey": "F8",
+  "source_lang": "zh-CN",
+  "target_lang": "en",
+  "engine": "auto",
+  "auto_send": true,
+  "debounce_ms": 350,
+  "popup_timeout_ms": 6000,
+  "openai": {
+    "base_url": "",
+    "api_key": "",
+    "model": ""
+  },
+  "window": {
+    "width": 640,
+    "pinned": false
+  },
+  "shortcut": {
+    "name": "CC输入法",
+    "icon": ""
+  },
+  "ui": {
+    "lang": "auto"
+  }
+}

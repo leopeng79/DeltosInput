@@ -1,0 +1,904 @@
+"""GUI 离屏测试（QT_QPA_PLATFORM=offscreen）。
+
+覆盖：FloatWindow / PopupWindow 构造与渲染属性、输入防抖→预览更新、清空输入、
+generation 丢弃过期结果、Enter/Ctrl+Enter/Shift+Enter/Esc 行为、引擎下拉切换、
+标题栏语言菜单、输入行数自适应高度、收起/展开、钉住开关、边框拖动缩放。
+
+所有翻译均由假引擎提供，不依赖真实网络。
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import time
+
+os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+
+import pytest
+
+from PySide6.QtCore import QPoint, Qt
+from PySide6.QtGui import QGuiApplication, QIcon
+from PySide6.QtTest import QTest
+from PySide6.QtWidgets import QApplication, QLabel, QPushButton
+
+import config
+import engines
+import ui_float
+import ui_popup
+import win_input
+
+
+# ---------------------------------------------------------------------------
+# 基础设施
+# ---------------------------------------------------------------------------
+@pytest.fixture(scope="session")
+def qapp():
+    app = QApplication.instance() or QApplication([])
+    yield app
+
+
+@pytest.fixture(autouse=True)
+def _clean_engine_cache():
+    engines.clear_cache()
+    yield
+    engines.clear_cache()
+
+
+@pytest.fixture
+def cfg(tmp_path, monkeypatch):
+    """测试配置：防抖缩短到 50ms，并把配置写盘重定向到 tmp_path。"""
+    monkeypatch.setattr(config, "CONFIG_PATH", str(tmp_path / "config.json"))
+    data = dict(config.DEFAULT_CONFIG)
+    data["debounce_ms"] = 50
+    data["engine"] = "caiyun"
+    data["openai"] = dict(config.DEFAULT_CONFIG["openai"])
+    data["window"] = dict(config.DEFAULT_CONFIG["window"])
+    return data
+
+
+class StubEngine:
+    """可控的翻译引擎替身：按文本返回不同译文，可指定延迟。"""
+
+    def __init__(self, key="caiyun", label="彩云小译", delays=None, prefix=""):
+        self.key = key
+        self.label = label
+        self._delays = delays or {}
+        self._prefix = prefix
+        self.calls = []
+
+    def available(self):
+        return True
+
+    def translate(self, text, src, tgt):
+        self.calls.append(text)
+        delay = self._delays.get(text, self._delays.get("*", 0.0))
+        if delay:
+            time.sleep(delay)
+        return "%s%s" % (self._prefix, text.upper())
+
+
+class FailingEngine:
+    """总是抛 EngineError 的引擎替身。"""
+
+    def __init__(self, key, label, message="boom"):
+        self.key = key
+        self.label = label
+        self.message = message
+        self.calls = []
+
+    def available(self):
+        return True
+
+    def translate(self, text, src, tgt):
+        self.calls.append(text)
+        raise engines.EngineError(self.message)
+
+
+def wait_until(app, predicate, timeout=3.0):
+    """反复处理事件直到条件成立或超时。"""
+    deadline = time.time() + timeout
+    while time.time() < deadline:
+        app.processEvents()
+        if predicate():
+            return True
+        time.sleep(0.01)
+    app.processEvents()
+    return bool(predicate())
+
+
+@pytest.fixture
+def paste_recorder(monkeypatch):
+    """拦截 win_input.paste_to_window，记录上屏调用而不注入真实按键。"""
+    calls = []
+
+    def _fake_paste(hwnd, text, auto_enter=True):
+        calls.append({"hwnd": hwnd, "text": text, "auto_enter": auto_enter})
+        return True
+
+    monkeypatch.setattr(win_input, "paste_to_window", _fake_paste)
+    return calls
+
+
+def install_engine(monkeypatch, engine, key=None):
+    """把替身引擎注册进 ENGINES 表。"""
+    monkeypatch.setitem(engines.ENGINES, key or engine.key, engine)
+    return engine
+
+
+def translate_into(app, window, text, expect=None):
+    """在浮窗里输入文本并等待预览出现（或匹配 expect）。"""
+    window._input_edit.setPlainText(text)
+    predicate = (lambda: window._preview.toPlainText() == expect) if expect else (
+        lambda: bool(window._preview.toPlainText().strip())
+    )
+    assert wait_until(app, predicate, 4.0), (
+        "预览未更新，当前=%r，状态=%r" % (window._preview.toPlainText(), window._status.text())
+    )
+
+
+# ---------------------------------------------------------------------------
+# 构造与静态渲染属性
+# ---------------------------------------------------------------------------
+def test_float_window_builds(qapp, cfg):
+    window = ui_float.FloatWindow(cfg)
+
+    assert window.windowTitle() == "CC · 边写边译"
+    assert bool(window.windowFlags() & Qt.WindowType.FramelessWindowHint)
+    # 默认不钉住：不强制置顶，点到浏览器等窗口后自动退到后面（不挡页面）
+    assert not bool(window.windowFlags() & Qt.WindowType.WindowStaysOnTopHint)
+    assert window.is_pinned() is False
+    assert window.testAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
+    assert window.width() == cfg["window"]["width"]
+    # 初始高度 = 两行输入区的紧凑高度（不再是固定的 280 大窗）
+    window.show()
+    qapp.processEvents()
+    assert window._body.height() == window._min_body_height()
+    assert window._body.height() < window._max_body_height()
+    assert window.height() < 220
+    assert window.height() >= window.minimumHeight()
+    window.hide()
+    window.deleteLater()
+    qapp.processEvents()
+
+
+def test_float_window_has_all_controls(qapp, cfg):
+    window = ui_float.FloatWindow(cfg)
+
+    combo = window._engine_combo
+    assert combo.count() == 5
+    assert [combo.itemData(i) for i in range(combo.count())] == [
+        "auto",
+        "caiyun",
+        "mymemory",
+        "google",
+        "openai",
+    ]
+    assert combo.currentData() == "caiyun"
+    assert window._status.text() == "就绪"
+
+    hint = window.findChild(QLabel, "hintLabel")
+    assert hint is not None
+    assert "Enter 上屏并发送" in hint.text()
+    assert "Ctrl+Enter" in hint.text()
+    assert "Shift+Enter" in hint.text()
+    assert "Esc" in hint.text()
+
+    title = window.findChild(QLabel, "titleLabel")
+    assert title is not None and title.text() == "CC · 边写边译"
+    badge = window.findChild(QPushButton, "langBadge")
+    assert badge is not None and "中文" in badge.text() and "English" in badge.text()
+    assert "⇄" in badge.text()
+
+    assert "输入中文" in window._input_edit.placeholderText()
+    assert window._preview.isReadOnly()
+    assert window._input_edit.acceptRichText() is False
+
+    # 新增的窗口形态控件：纯图标按钮（无文字，鼠标悬停 tooltip 显示名称）
+    for button in (window._lang_btn, window._pin_btn, window._collapse_btn):
+        assert button.objectName() == "iconBtn"
+        assert button.text() == ""
+        assert not button.icon().isNull()
+        assert button.toolTip()
+        assert button.width() == button.height() == ui_float._ICON_BTN_SIZE
+    assert "翻译语言" in window._lang_btn.toolTip()
+    assert window._pin_btn.isCheckable() and "钉住" in window._pin_btn.toolTip()
+    assert "收起" in window._collapse_btn.toolTip()
+    window.deleteLater()
+    qapp.processEvents()
+
+
+# ---------------------------------------------------------------------------
+# 窗口形态：语言菜单 / 自动高度 / 收起展开 / 钉住 / 拖动缩放
+# ---------------------------------------------------------------------------
+def test_title_bar_icons_render_non_empty(qapp):
+    for kind in ("globe", "pin", "chevron_up", "chevron_down", "close"):
+        pixmap = ui_float._paint_icon(kind, "#6B7280")
+        assert not pixmap.isNull()
+        assert pixmap.width() == int(ui_float._ICON_SIZE * 2)
+        image = pixmap.toImage()
+        painted = sum(
+            1
+            for x in range(image.width())
+            for y in range(image.height())
+            if image.pixelColor(x, y).alpha() > 0
+        )
+        assert painted > 20, "图标 %s 几乎没画出内容" % kind
+    # 钉住图标勾选态为蓝色、未勾选为灰色
+    icon = ui_float._icon_for("pin")
+    off = icon.pixmap(ui_float._ICON_SIZE, ui_float._ICON_SIZE, QIcon.Mode.Normal, QIcon.State.Off)
+    on = icon.pixmap(ui_float._ICON_SIZE, ui_float._ICON_SIZE, QIcon.Mode.Normal, QIcon.State.On)
+    assert not off.isNull() and not on.isNull()
+
+
+def test_lang_menu_lists_all_pairs_in_chinese(qapp, cfg):
+    window = ui_float.FloatWindow(cfg)
+
+    labels = [action.text() for action in window._lang_menu.actions()]
+    assert len(labels) == len(engines.LANG_PAIRS) == 10
+    assert "中文 → English" in labels
+    assert "中文 → 韩语" in labels
+    assert "韩语 → 中文" in labels
+    assert "中文 → 马来语" in labels
+    assert "马来语 → 中文" in labels
+    assert "中文 → 菲律宾语" in labels
+    assert "菲律宾语 → 中文" in labels
+    for label in labels:
+        assert "Bahasa" not in label and "Filipino" not in label and "한국어" not in label
+
+    # 当前方向勾选：默认 zh-CN -> en
+    window._sync_lang_menu()
+    checked = [a.text() for a in window._lang_menu.actions() if a.isChecked()]
+    assert checked == ["中文 → English"]
+
+    # 点选「中文 → 马来语」→ 写配置 + 刷新徽标 + 菜单勾选
+    action_ms = next(a for a in window._lang_menu.actions() if a.text() == "中文 → 马来语")
+    action_ms.trigger()
+    qapp.processEvents()
+    assert window._lang_pair() == ("zh-CN", "ms")
+    assert window._lang_badge.text() == "中文%s马来语" % engines.SWAP_SYMBOL
+    checked = [a.text() for a in window._lang_menu.actions() if a.isChecked()]
+    assert checked == ["中文 → 马来语"]
+    saved = json.loads(open(config.CONFIG_PATH, encoding="utf-8").read())
+    assert saved["target_lang"] == "ms"
+
+    # 再点徽标反向：中文 ⇄ 马来语 → 马来语 → 中文
+    window.swap_languages()
+    qapp.processEvents()
+    assert window._lang_pair() == ("ms", "zh-CN")
+    assert window._lang_badge.text() == "马来语%s中文" % engines.SWAP_SYMBOL
+    window.deleteLater()
+    qapp.processEvents()
+
+
+def test_auto_height_grows_with_lines_and_shrinks_back(qapp, cfg):
+    window = ui_float.FloatWindow(cfg)
+    window.activate(0)
+    qapp.processEvents()
+    base_body = window._body.height()
+    base_height = window.height()
+    assert base_body == window._min_body_height()
+
+    # 输入多行（Shift+Enter 换行）→ 输入区与窗口变高
+    window._input_edit.setPlainText("\n".join("第%d行中文内容" % i for i in range(1, 6)))
+    qapp.processEvents()
+    grown_body = window._body.height()
+    grown_height = window.height()
+    assert grown_body > base_body
+    assert grown_height > base_height
+    assert grown_body <= window._max_body_height()
+
+    # 删减文字 → 自动回落到两行
+    window._input_edit.setPlainText("")
+    qapp.processEvents()
+    assert window._body.height() == base_body
+    assert window.height() == base_height
+
+    # 长段落：最多 8 行封顶，不无限增高
+    window._input_edit.setPlainText("\n".join("第%d行" % i for i in range(1, 30)))
+    qapp.processEvents()
+    assert window._body.height() == window._max_body_height()
+    window.hide()
+    window.deleteLater()
+    qapp.processEvents()
+
+
+def test_collapse_and_expand(qapp, cfg):
+    window = ui_float.FloatWindow(cfg)
+    window.activate(0)
+    qapp.processEvents()
+    expanded_height = window.height()
+    assert not window.is_collapsed()
+
+    window.set_collapsed(True)
+    qapp.processEvents()
+    assert window.is_collapsed() is True
+    assert "展开" in window._collapse_btn.toolTip()
+    assert not window._collapse_btn.icon().isNull()
+    assert window._body.isHidden() and window._footer.isHidden()
+    collapsed_height = window.height()
+    assert collapsed_height < expanded_height
+
+    # 收起态按 F9 重新唤起：自动展开并回到紧凑高度
+    window.set_collapsed(False)
+    qapp.processEvents()
+    assert window.is_collapsed() is False
+    assert "收起" in window._collapse_btn.toolTip()
+    assert not window._collapse_btn.icon().isNull()
+    assert window._body.isVisible() and window._footer.isVisible()
+    assert window.height() >= expanded_height - 2
+
+    # 点击「收起 / 展开」按钮
+    window._collapse_btn.click()
+    qapp.processEvents()
+    assert window.is_collapsed() is True
+    window._collapse_btn.click()
+    qapp.processEvents()
+    assert window.is_collapsed() is False
+    window.hide()
+    window.deleteLater()
+    qapp.processEvents()
+
+
+def test_pin_toggle_applies_flag_and_persists(qapp, cfg):
+    window = ui_float.FloatWindow(cfg)
+    assert window.is_pinned() is False
+
+    window.set_pinned(True)
+    qapp.processEvents()
+    assert window.is_pinned() is True
+    assert window._pin_btn.isChecked() is True
+    assert bool(window.windowFlags() & Qt.WindowType.WindowStaysOnTopHint)
+    saved = json.loads(open(config.CONFIG_PATH, encoding="utf-8").read())
+    assert saved["window"]["pinned"] is True
+
+    window.set_pinned(False)
+    qapp.processEvents()
+    assert window.is_pinned() is False
+    assert window._pin_btn.isChecked() is False
+    assert not bool(window.windowFlags() & Qt.WindowType.WindowStaysOnTopHint)
+    saved = json.loads(open(config.CONFIG_PATH, encoding="utf-8").read())
+    assert saved["window"]["pinned"] is False
+    window.deleteLater()
+    qapp.processEvents()
+
+
+def test_pinned_state_restored_from_config(qapp, cfg):
+    cfg["window"]["pinned"] = True
+    window = ui_float.FloatWindow(cfg)
+    assert window.is_pinned() is True
+    assert window._pin_btn.isChecked() is True
+    assert bool(window.windowFlags() & Qt.WindowType.WindowStaysOnTopHint)
+    window.deleteLater()
+    qapp.processEvents()
+
+
+def test_resize_edge_detection_and_cursors(qapp, cfg):
+    window = ui_float.FloatWindow(cfg)
+    window.activate(0)
+    qapp.processEvents()
+    w, h = window.width(), window.height()
+    m = ui_float._RESIZE_MARGIN
+
+    assert window._edges_at(QPoint(w // 2, h // 2)) == 0
+    assert window._edges_at(QPoint(1, h // 2)) == ui_float._EDGE_LEFT
+    assert window._edges_at(QPoint(w - 1, h // 2)) == ui_float._EDGE_RIGHT
+    assert window._edges_at(QPoint(w // 2, 1)) == ui_float._EDGE_TOP
+    assert window._edges_at(QPoint(w // 2, h - 1)) == ui_float._EDGE_BOTTOM
+    assert window._edges_at(QPoint(1, 1)) == (ui_float._EDGE_LEFT | ui_float._EDGE_TOP)
+    assert window._edges_at(QPoint(w - 1, h - 1)) == (
+        ui_float._EDGE_RIGHT | ui_float._EDGE_BOTTOM
+    )
+    # 距边超过 margin 不算边
+    assert window._edges_at(QPoint(m + 1, h // 2)) == 0
+
+    assert window._edge_cursor(ui_float._EDGE_LEFT | ui_float._EDGE_TOP) == Qt.CursorShape.SizeFDiagCursor
+    assert window._edge_cursor(ui_float._EDGE_RIGHT | ui_float._EDGE_TOP) == Qt.CursorShape.SizeBDiagCursor
+    assert window._edge_cursor(ui_float._EDGE_LEFT) == Qt.CursorShape.SizeHorCursor
+    assert window._edge_cursor(ui_float._EDGE_BOTTOM) == Qt.CursorShape.SizeVerCursor
+    assert window._edge_cursor(0) is None
+
+    # 模拟拖右下角放大 120x60：几何变大、宽度落盘
+    origin = QPoint(1000, 1000)
+    window._resize_edges = ui_float._EDGE_RIGHT | ui_float._EDGE_BOTTOM
+    window._resize_origin = origin
+    window._resize_geom = window.geometry()
+    start_w, start_h = window.width(), window.height()
+    window._perform_resize(QPoint(1000 + 120, 1000 + 60))
+    qapp.processEvents()
+    assert window.width() == start_w + 120
+    assert window.height() >= start_h + 60 - 1
+    window._resize_edges = 0
+    window._persist_window_width()
+    saved = json.loads(open(config.CONFIG_PATH, encoding="utf-8").read())
+    assert saved["window"]["width"] == window.width()
+
+    # 最小尺寸限制：往内猛拖不会小于 minimumSize
+    window._resize_edges = ui_float._EDGE_LEFT | ui_float._EDGE_TOP
+    window._resize_origin = QPoint(1000, 1000)
+    window._resize_geom = window.geometry()
+    window._perform_resize(QPoint(5000, 5000))
+    qapp.processEvents()
+    assert window.width() >= window.minimumWidth()
+    assert window.height() >= window.minimumHeight()
+    window._resize_edges = 0
+    window.hide()
+    window.deleteLater()
+    qapp.processEvents()
+
+
+def test_app_menu_create_shortcut_default_and_custom(qapp, cfg, tmp_path, monkeypatch):
+    """菜单「创建桌面快捷方式」：默认 CC输入法.lnk；名称 / 图标可在 config.json 的 shortcut 段自定义。"""
+    import main as main_module
+    import shortcut
+
+    out = tmp_path / "desktop"
+    out.mkdir()
+    monkeypatch.setattr(shortcut, "desktop_dir", lambda: str(out))
+
+    controller = main_module.AppController(qapp, cfg)
+    texts = [action.text() for action in controller._menu.actions()]
+    assert "创建桌面快捷方式" in texts
+    action = next(a for a in controller._menu.actions() if a.text() == "创建桌面快捷方式")
+    assert "shortcut" in action.toolTip()
+
+    # 默认名称：CC输入法.lnk
+    controller._on_create_shortcut()
+    qapp.processEvents()
+    assert (out / "CC输入法.lnk").is_file()
+
+    # 自定义名称：config["shortcut"]["name"]
+    cfg["shortcut"] = {"name": "我的CC翻译", "icon": ""}
+    controller._on_create_shortcut()
+    qapp.processEvents()
+    assert (out / "我的CC翻译.lnk").is_file()
+
+    # 自定义图标：用 assets/cc.ico
+    cfg["shortcut"] = {"name": "带图标", "icon": str(config.__file__).replace("config.py", "assets/cc.ico")}
+    controller._on_create_shortcut()
+    qapp.processEvents()
+    assert (out / "带图标.lnk").is_file()
+
+    controller.shutdown()
+    controller.float_window.deleteLater()
+    controller.popup.deleteLater()
+    qapp.processEvents()
+
+
+def test_popup_window_builds_and_shows(qapp, cfg):
+    popup = ui_popup.PopupWindow(cfg)
+
+    assert bool(popup.windowFlags() & Qt.WindowType.WindowStaysOnTopHint)
+    assert bool(popup.windowFlags() & Qt.WindowType.WindowDoesNotAcceptFocus)
+    assert popup.testAttribute(Qt.WidgetAttribute.WA_ShowWithoutActivating)
+    assert popup.width() == ui_popup._POPUP_WIDTH
+
+    popup.show_content("你好世界", "Hello, world", "彩云小译 · 0.1s · 6 秒后自动关闭", 800, False)
+
+    assert popup.isVisible()
+    assert popup._body.toPlainText() == "Hello, world"
+    assert popup._src_label.text() == "原文：你好世界"
+    assert popup._footer.text() == "彩云小译 · 0.1s · 6 秒后自动关闭"
+    assert "DC2626" not in popup._body.styleSheet()
+    assert popup._timer.isActive()
+
+    assert wait_until(qapp, lambda: not popup.isVisible(), 3.0), "弹窗未在超时后自动关闭"
+    popup.deleteLater()
+    qapp.processEvents()
+
+
+def test_popup_truncates_long_original_and_marks_error(qapp, cfg):
+    popup = ui_popup.PopupWindow(cfg)
+    long_text = "很长的原文" * 40
+
+    popup.show_content(long_text, "翻译失败：全部引擎不可用", "", 800, True)
+
+    source = popup._src_label.text()
+    assert source.startswith("原文：")
+    assert source.endswith("…")
+    assert len(source) <= 4 + ui_popup._ORIGINAL_MAX_CHARS + 1
+    assert "DC2626" in popup._body.styleSheet()
+    popup.hide()
+    popup.deleteLater()
+    qapp.processEvents()
+
+
+def test_popup_hides_source_label_when_original_empty(qapp, cfg):
+    popup = ui_popup.PopupWindow(cfg)
+    popup.show_content("", "未检测到选中的文本", "", 800, True)
+    assert popup._src_label.isHidden() or not popup._src_label.isVisible()
+    assert popup._body.toPlainText() == "未检测到选中的文本"
+    popup.hide()
+    popup.deleteLater()
+    qapp.processEvents()
+
+
+# ---------------------------------------------------------------------------
+# 防抖 -> 预览
+# ---------------------------------------------------------------------------
+def test_typing_updates_preview_after_debounce(qapp, cfg, monkeypatch):
+    install_engine(monkeypatch, StubEngine())
+    window = ui_float.FloatWindow(cfg)
+    window.activate(0)
+
+    assert window.isVisible()
+    assert window._input_edit.toPlainText() == ""
+
+    translate_into(qapp, window, "你好世界", "你好世界")
+
+    assert window._preview.toPlainText() == "你好世界"
+    status = window._status.text()
+    assert "彩云小译" in status and "s" in status
+    assert window.is_translating() is False
+
+    window.hide()
+    window.deleteLater()
+    qapp.processEvents()
+
+
+def test_debounce_coalesces_rapid_typing(qapp, cfg, monkeypatch):
+    engine = install_engine(monkeypatch, StubEngine())
+    window = ui_float.FloatWindow(cfg)
+    window.activate(0)
+
+    for piece in ("你", "你好", "你好世", "你好世界"):
+        window._input_edit.setPlainText(piece)
+
+    assert wait_until(qapp, lambda: window._preview.toPlainText() == "你好世界", 4.0)
+    # 防抖只应触发一次翻译请求
+    assert engine.calls == ["你好世界"]
+
+    window.hide()
+    window.deleteLater()
+    qapp.processEvents()
+
+
+def test_clearing_input_clears_preview(qapp, cfg, monkeypatch):
+    install_engine(monkeypatch, StubEngine())
+    window = ui_float.FloatWindow(cfg)
+    window.activate(0)
+
+    translate_into(qapp, window, "你好", "你好")
+    window._input_edit.setPlainText("")
+
+    assert wait_until(
+        qapp,
+        lambda: window._preview.toPlainText() == "" and window._status.text() == "就绪",
+        3.0,
+    )
+
+    window.hide()
+    window.deleteLater()
+    qapp.processEvents()
+
+
+def test_whitespace_only_input_clears_preview(qapp, cfg, monkeypatch):
+    engine = install_engine(monkeypatch, StubEngine())
+    window = ui_float.FloatWindow(cfg)
+    window.activate(0)
+
+    translate_into(qapp, window, "你好", "你好")
+    window._input_edit.setPlainText("   \n  ")
+
+    assert wait_until(qapp, lambda: window._preview.toPlainText() == "", 3.0)
+    assert engine.calls == ["你好"]
+
+    window.hide()
+    window.deleteLater()
+    qapp.processEvents()
+
+
+# ---------------------------------------------------------------------------
+# generation 机制
+# ---------------------------------------------------------------------------
+def test_stale_result_is_discarded(qapp, cfg, monkeypatch):
+    engine = install_engine(
+        monkeypatch, StubEngine(delays={"慢速文本": 0.6, "快速文本": 0.0})
+    )
+    window = ui_float.FloatWindow(cfg)
+    window.activate(0)
+
+    window._input_edit.setPlainText("慢速文本")
+    assert wait_until(qapp, lambda: len(engine.calls) >= 1, 3.0), "慢请求未发出"
+
+    window._input_edit.setPlainText("快速文本")
+    assert wait_until(qapp, lambda: window._preview.toPlainText() == "快速文本", 3.0)
+
+    # 慢请求返回后不应覆盖新结果
+    deadline = time.time() + 1.2
+    while time.time() < deadline:
+        qapp.processEvents()
+        assert window._preview.toPlainText() == "快速文本"
+        time.sleep(0.02)
+
+    assert window._preview.toPlainText() == "快速文本"
+    assert len(engine.calls) == 2
+
+    window.hide()
+    window.deleteLater()
+    qapp.processEvents()
+
+
+def test_activate_bumps_generation_and_resets_view(qapp, cfg, monkeypatch):
+    install_engine(monkeypatch, StubEngine())
+    window = ui_float.FloatWindow(cfg)
+    window.activate(0)
+    translate_into(qapp, window, "你好", "你好")
+
+    generation_before = window._generation
+    window.activate(0)
+
+    assert window._generation > generation_before
+    assert window._input_edit.toPlainText() == ""
+    assert window._preview.toPlainText() == ""
+    assert window._translated_text == ""
+
+    window.hide()
+    window.deleteLater()
+    qapp.processEvents()
+
+
+def test_toggle_shows_and_hides(qapp, cfg, monkeypatch):
+    install_engine(monkeypatch, StubEngine())
+    window = ui_float.FloatWindow(cfg)
+
+    window.activate(0)
+    assert window.isVisible()
+
+    window.toggle()
+    assert not window.isVisible()
+
+    window.toggle()
+    assert window.isVisible()
+
+    window.hide()
+    window.deleteLater()
+    qapp.processEvents()
+
+
+# ---------------------------------------------------------------------------
+# 键盘行为
+# ---------------------------------------------------------------------------
+def test_escape_cancels_and_hides(qapp, cfg, monkeypatch, paste_recorder):
+    install_engine(monkeypatch, StubEngine())
+    window = ui_float.FloatWindow(cfg)
+    window.activate(0)
+    translate_into(qapp, window, "你好", "你好")
+
+    QTest.keyClick(window._input_edit, Qt.Key.Key_Escape)
+    qapp.processEvents()
+
+    assert not window.isVisible()
+    assert paste_recorder == []
+    assert window._status.text() == "就绪"
+
+    window.deleteLater()
+    qapp.processEvents()
+
+
+def test_enter_pastes_and_sends_auto_enter(qapp, cfg, monkeypatch, paste_recorder):
+    install_engine(monkeypatch, StubEngine())
+    window = ui_float.FloatWindow(cfg)
+    window.activate(0)
+    translate_into(qapp, window, "你好世界", "你好世界")
+
+    QTest.keyClick(window._input_edit, Qt.Key.Key_Return)
+
+    assert wait_until(qapp, lambda: len(paste_recorder) == 1, 2.0), "Enter 未触发上屏"
+    assert paste_recorder[0]["text"] == "你好世界"
+    assert paste_recorder[0]["auto_enter"] is True
+    assert wait_until(qapp, lambda: not window.isVisible(), 1.0)
+
+    window.deleteLater()
+    qapp.processEvents()
+
+
+def test_ctrl_enter_pastes_without_auto_enter(qapp, cfg, monkeypatch, paste_recorder):
+    install_engine(monkeypatch, StubEngine())
+    window = ui_float.FloatWindow(cfg)
+    window.activate(0)
+    translate_into(qapp, window, "你好世界", "你好世界")
+
+    QTest.keyClick(
+        window._input_edit, Qt.Key.Key_Return, Qt.KeyboardModifier.ControlModifier
+    )
+
+    assert wait_until(qapp, lambda: len(paste_recorder) == 1, 2.0), "Ctrl+Enter 未触发上屏"
+    assert paste_recorder[0]["text"] == "你好世界"
+    assert paste_recorder[0]["auto_enter"] is False
+
+    window.deleteLater()
+    qapp.processEvents()
+
+
+def test_enter_with_pending_translation_does_not_paste(qapp, cfg, monkeypatch, paste_recorder):
+    engine = install_engine(monkeypatch, StubEngine(delays={"*": 0.5}))
+    window = ui_float.FloatWindow(cfg)
+    window.activate(0)
+
+    window._input_edit.setPlainText("你好世界")
+    QTest.keyClick(window._input_edit, Qt.Key.Key_Return)  # 防抖尚未结束，译文为空
+
+    assert paste_recorder == []
+    assert window.isVisible()
+    assert "翻译中" in window._status.text()
+
+    # 翻译完成后也不应自动上屏（用户需再按一次 Enter）
+    assert wait_until(qapp, lambda: window._preview.toPlainText() == "你好世界", 3.0)
+    deadline = time.time() + 0.3
+    while time.time() < deadline:
+        qapp.processEvents()
+        time.sleep(0.02)
+    assert paste_recorder == []
+    assert window.isVisible()
+    assert len(engine.calls) >= 1
+
+    window.hide()
+    window.deleteLater()
+    qapp.processEvents()
+
+
+def test_enter_with_empty_input_does_nothing(qapp, cfg, monkeypatch, paste_recorder):
+    install_engine(monkeypatch, StubEngine())
+    window = ui_float.FloatWindow(cfg)
+    window.activate(0)
+
+    QTest.keyClick(window._input_edit, Qt.Key.Key_Return)
+    qapp.processEvents()
+
+    assert paste_recorder == []
+    assert window.isVisible()
+
+    window.hide()
+    window.deleteLater()
+    qapp.processEvents()
+
+
+def test_shift_enter_inserts_newline(qapp, cfg, monkeypatch, paste_recorder):
+    install_engine(monkeypatch, StubEngine())
+    window = ui_float.FloatWindow(cfg)
+    window.activate(0)
+
+    window._input_edit.setPlainText("第一行")
+    QTest.keyClick(
+        window._input_edit, Qt.Key.Key_Return, Qt.KeyboardModifier.ShiftModifier
+    )
+    qapp.processEvents()
+
+    assert "\n" in window._input_edit.toPlainText()
+    assert paste_recorder == []
+    assert window.isVisible()
+
+    window.hide()
+    window.deleteLater()
+    qapp.processEvents()
+
+
+def test_auto_send_disabled_config_forces_no_enter(qapp, cfg, monkeypatch, paste_recorder):
+    cfg["auto_send"] = False
+    install_engine(monkeypatch, StubEngine())
+    window = ui_float.FloatWindow(cfg)
+    window.activate(0)
+    translate_into(qapp, window, "你好", "你好")
+
+    QTest.keyClick(window._input_edit, Qt.Key.Key_Return)
+
+    assert wait_until(qapp, lambda: len(paste_recorder) == 1, 2.0)
+    assert paste_recorder[0]["auto_enter"] is False
+
+    window.deleteLater()
+    qapp.processEvents()
+
+
+def test_enter_submits_even_when_ime_reports_visible(qapp, cfg, monkeypatch, paste_recorder):
+    """中文输入法常驻（QInputMethod.isVisible() 恒为 True）时，Enter 仍必须上屏。
+
+    回归自 P0 缺陷：旧实现用 ``QInputMethod.isVisible()`` 判断"组词中"，
+    Windows 中文输入法常驻时该值恒为 True，导致 Enter 被放行成换行。
+    现改为跟踪 ``inputMethodEvent`` 的 preedit 字符串。
+    """
+    install_engine(monkeypatch, StubEngine())
+    window = ui_float.FloatWindow(cfg)
+    window.activate(0)
+    translate_into(qapp, window, "你好世界", "你好世界")
+
+    class _FakeInputMethod:
+        def isVisible(self):
+            return True  # 模拟 Windows 中文输入法激活时的真实取值
+
+    class _GuiShim:
+        def __getattr__(self, name):
+            return getattr(QGuiApplication, name)
+
+        @staticmethod
+        def inputMethod():
+            return _FakeInputMethod()
+
+    monkeypatch.setattr(ui_float, "QGuiApplication", _GuiShim)
+
+    QTest.keyClick(window._input_edit, Qt.Key.Key_Return)
+    qapp.processEvents()
+
+    assert wait_until(qapp, lambda: len(paste_recorder) == 1, 1.5), "Enter 未触发上屏"
+    assert paste_recorder[0]["text"] == "你好世界"
+    assert not window.isVisible()
+
+    window.deleteLater()
+    qapp.processEvents()
+
+
+# ---------------------------------------------------------------------------
+# 引擎下拉切换
+# ---------------------------------------------------------------------------
+def test_engine_combo_change_retranslates_and_persists(qapp, cfg, monkeypatch):
+    caiyun = install_engine(monkeypatch, StubEngine(key="caiyun", label="彩云小译"))
+    mymemory = install_engine(
+        monkeypatch, StubEngine(key="mymemory", label="MyMemory", prefix="MM:")
+    )
+    window = ui_float.FloatWindow(cfg)
+    window.activate(0)
+    translate_into(qapp, window, "你好", "你好")
+    assert "彩云小译" in window._status.text()
+
+    index = window._engine_combo.findData("mymemory")
+    window._engine_combo.setCurrentIndex(index)
+
+    assert wait_until(qapp, lambda: window._preview.toPlainText() == "MM:你好", 3.0)
+    assert "MyMemory" in window._status.text()
+    assert cfg["engine"] == "mymemory"
+    assert len(caiyun.calls) == 1
+    assert len(mymemory.calls) == 1
+
+    saved = config.load_config(str(config.CONFIG_PATH))
+    assert saved["engine"] == "mymemory"
+
+    window.hide()
+    window.deleteLater()
+    qapp.processEvents()
+
+
+def test_engine_change_without_text_does_not_translate(qapp, cfg, monkeypatch):
+    caiyun = install_engine(monkeypatch, StubEngine(key="caiyun", label="彩云小译"))
+    mymemory = install_engine(
+        monkeypatch, StubEngine(key="mymemory", label="MyMemory", prefix="MM:")
+    )
+    window = ui_float.FloatWindow(cfg)
+    window.activate(0)
+
+    window._engine_combo.setCurrentIndex(window._engine_combo.findData("mymemory"))
+    qapp.processEvents()
+
+    assert caiyun.calls == [] and mymemory.calls == []
+    assert cfg["engine"] == "mymemory"
+
+    window.hide()
+    window.deleteLater()
+    qapp.processEvents()
+
+
+# ---------------------------------------------------------------------------
+# 全部引擎失败时的界面表现
+# ---------------------------------------------------------------------------
+def test_all_engines_failed_shows_error_status(qapp, cfg, monkeypatch, paste_recorder):
+    install_engine(monkeypatch, FailingEngine("caiyun", "彩云小译", "rc=1001"))
+    install_engine(monkeypatch, FailingEngine("mymemory", "MyMemory", "配额已用尽"))
+    install_engine(monkeypatch, FailingEngine("google", "Google", "超时"))
+
+    window = ui_float.FloatWindow(cfg)
+    window.activate(0)
+    window._input_edit.setPlainText("你好")
+
+    assert wait_until(qapp, lambda: "翻译失败" in window._status.text(), 4.0), (
+        "状态栏未显示翻译失败，实际=%r" % window._status.text()
+    )
+    assert window._preview.toPlainText() == ""
+    assert window._translated_text == ""
+
+    # 失败状态下按 Enter 不应把空译文粘贴出去
+    QTest.keyClick(window._input_edit, Qt.Key.Key_Return)
+    qapp.processEvents()
+    assert paste_recorder == []
+
+    window.hide()
+    window.deleteLater()
+    qapp.processEvents()

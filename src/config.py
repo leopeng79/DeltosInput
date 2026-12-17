@@ -1,0 +1,134 @@
+"""配置管理模块。
+
+负责默认配置的定义与 config.json 的读写。
+
+本模块为纯 Python 实现，不依赖任何 Qt 组件，便于在无头环境中进行单元测试。
+config.json 的位置随运行形态自动适配（绿色软件原则：配置永远跟随程序本身）：
+- 源码运行：与 config.py 同目录（代码/）；
+- 打包运行（PyInstaller，``sys.frozen`` 为真）：与可执行文件同目录（便携，拷贝目录即带走配置）。
+"""
+
+from __future__ import annotations
+
+import copy
+import json
+import os
+import sys
+from typing import Any, Dict, Optional
+
+
+def _default_config_path() -> str:
+    """计算 config.json 的默认路径。
+
+    打包成绿色版时 ``sys.executable`` 指向 ``CC输入法.exe``，配置写在 exe 同目录，
+    这样整个目录拷走就能带走配置；源码运行时仍写在 ``config.py`` 同目录。
+
+    Returns:
+        配置文件绝对路径。
+    """
+    if getattr(sys, "frozen", False):
+        base_dir = os.path.dirname(os.path.abspath(sys.executable))
+    else:
+        base_dir = os.path.dirname(os.path.abspath(__file__))
+    return os.path.join(base_dir, "config.json")
+
+
+#: config.json 的绝对路径（源码运行与 config.py 同目录；打包运行与 exe 同目录）
+CONFIG_PATH: str = _default_config_path()
+
+#: 默认配置：缺失字段一律用这里的值补齐
+DEFAULT_CONFIG: Dict[str, Any] = {
+    "float_hotkey": "F9",
+    "select_hotkey": "F8",
+    "source_lang": "zh-CN",
+    "target_lang": "en",
+    "engine": "auto",
+    "auto_send": True,
+    "debounce_ms": 350,
+    "popup_timeout_ms": 6000,
+    "openai": {"base_url": "", "api_key": "", "model": ""},
+    # width：上次手动调整的宽度（默认 640）；pinned：是否钉住（始终置顶）。
+    # 高度不落盘：始终由输入行数自动决定（2~8 行，见 ui_float.FloatWindow）。
+    "window": {"width": 640, "pinned": False},
+    # 桌面快捷方式自定义：name = 快捷方式名（不含 .lnk）；icon = 图标文件（.ico/.exe，空 = 用程序自带图标）
+    "shortcut": {"name": "CC输入法", "icon": ""},
+    # 界面语言：auto = 跟随系统（中文系统 → 简体中文，其余 → English）；zh = 简体中文；en = English
+    "ui": {"lang": "auto"},
+}
+
+
+def _merge(base: Dict[str, Any], patch: Dict[str, Any]) -> None:
+    """把 patch 中已知的键递归合并进 base（就地修改）。
+
+    只接受 base 中已声明的键，未知键被忽略，避免配置文件中出现脏数据。
+
+    Args:
+        base: 目标字典（通常是默认配置的深拷贝）。
+        patch: 从 config.json 读到的原始字典。
+    """
+    for key, value in patch.items():
+        if key not in base:
+            continue
+        if isinstance(base[key], dict):
+            if isinstance(value, dict):
+                _merge(base[key], value)
+        else:
+            base[key] = value
+
+
+def load_config(path: Optional[str] = None) -> Dict[str, Any]:
+    """读取配置文件并与默认配置合并。
+
+    Args:
+        path: 配置文件路径，默认使用 :data:`CONFIG_PATH`。
+
+    Returns:
+        完整的配置字典；文件不存在或内容非法时返回默认配置。
+    """
+    target = path or CONFIG_PATH
+    cfg: Dict[str, Any] = copy.deepcopy(DEFAULT_CONFIG)
+    try:
+        with open(target, "r", encoding="utf-8") as fp:
+            data = json.load(fp)
+    except (OSError, ValueError):
+        return cfg
+    if isinstance(data, dict):
+        _merge(cfg, data)
+    return cfg
+
+
+def save_config(cfg: Dict[str, Any], path: Optional[str] = None) -> bool:
+    """把配置写回 config.json（UTF-8，不转义中文，2 空格缩进）。
+
+    Args:
+        cfg: 待保存的配置字典。
+        path: 目标路径，默认使用 :data:`CONFIG_PATH`。
+
+    Returns:
+        保存成功返回 True，失败返回 False。
+    """
+    target = path or CONFIG_PATH
+    payload: Dict[str, Any] = copy.deepcopy(DEFAULT_CONFIG)
+    if isinstance(cfg, dict):
+        _merge(payload, cfg)
+    try:
+        with open(target, "w", encoding="utf-8") as fp:
+            json.dump(payload, fp, ensure_ascii=False, indent=2)
+        return True
+    except OSError:
+        return False
+
+
+def ensure_config_file(path: Optional[str] = None) -> str:
+    """确保配置文件存在；不存在时写出默认配置。
+
+    Args:
+        path: 配置文件路径，默认使用 :data:`CONFIG_PATH`。
+
+    Returns:
+        实际使用的配置文件路径。
+    """
+    target = path or CONFIG_PATH
+    if not os.path.exists(target):
+        save_config(DEFAULT_CONFIG, target)
+    return target

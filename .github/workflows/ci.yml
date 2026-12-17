@@ -1,0 +1,49 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  test:
+    runs-on: windows-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        python-version: ["3.12", "3.13"]
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Python ${{ matrix.python-version }}
+        uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+          cache: pip
+          cache-dependency-path: src/requirements.txt
+
+      - name: Install dependencies
+        working-directory: src
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r requirements.txt
+          python -m pip install pytest pyflakes
+
+      - name: Lint (pyflakes)
+        working-directory: src
+        run: python -m pyflakes *.py tests/*.py
+
+      - name: Run tests (offscreen Qt, network tests skipped)
+        working-directory: src
+        env:
+          QT_QPA_PLATFORM: offscreen
+        run: python -m pytest tests -q
+
+      - name: Self-check (--check)
+        working-directory: src
+        env:
+          QT_QPA_PLATFORM: offscreen
+          CC_MUTEX_NAME: Global\CC_CI_CHECK
+        run: python main.py --check
