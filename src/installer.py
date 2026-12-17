@@ -36,9 +36,6 @@ import i18n
 # ---------------------------------------------------------------------------
 APP_NAME = "CC输入法"
 APP_EXE = "CC输入法.exe"
-INSTALLER_TITLE = "CC 输入法 安装程序"
-UNINSTALL_BAT = "卸载.bat"
-
 #: 桌面 / 开始菜单里的默认快捷方式文件名（可用 --shortcut-name 自定义）
 LNK_NAME = "CC输入法.lnk"
 
@@ -240,25 +237,6 @@ def _shortcut_targets(target_dir: str, lnk_name: str = LNK_NAME) -> Dict[str, st
     }
 
 
-def icon_path_for(target_dir: str) -> str:
-    """返回安装目录里的图标文件路径（找不到返回空串）。
-
-    Args:
-        target_dir: 安装目录。
-
-    Returns:
-        图标路径或空串。
-    """
-    candidates = [
-        os.path.join(target_dir, "_internal", "assets", "cc.ico"),
-        os.path.join(target_dir, "assets", "cc.ico"),
-    ]
-    for path in candidates:
-        if os.path.isfile(path):
-            return path
-    return ""
-
-
 # ---------------------------------------------------------------------------
 # 快捷方式
 # ---------------------------------------------------------------------------
@@ -390,7 +368,6 @@ def create_shortcuts(target_dir: str, lnk_name: str = LNK_NAME) -> List[str]:
         实际创建成功的快捷方式路径列表。
     """
     exe = os.path.join(target_dir, APP_EXE)
-    icon = icon_path_for(target_dir)
     paths = _shortcut_targets(target_dir, lnk_name)
     created: List[str] = []
     for key in ("desktop", "startmenu"):
@@ -400,7 +377,7 @@ def create_shortcuts(target_dir: str, lnk_name: str = LNK_NAME) -> List[str]:
             exe,
             arguments="",
             work_dir=target_dir,
-            icon_file=icon,
+            icon_file="",
             description=i18n.t("shortcut.desc"),
         )
         if ok:

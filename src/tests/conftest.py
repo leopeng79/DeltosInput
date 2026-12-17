@@ -39,8 +39,20 @@ def _force_chinese_ui():
     import i18n
 
     i18n.set_language("zh")
+    try:
+        import engines
+
+        engines.reset_engine_health()
+    except Exception:  # noqa: BLE001 - 个别用例可能替换了 engines 模块
+        pass
     yield
     i18n.set_language("zh")
+    try:
+        import engines
+
+        engines.reset_engine_health()
+    except Exception:  # noqa: BLE001
+        pass
 
 
 def pytest_collection_modifyitems(config, items) -> None:

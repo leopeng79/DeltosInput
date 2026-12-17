@@ -37,6 +37,7 @@ from PySide6.QtGui import (
     QActionGroup,
     QColor,
     QFont,
+    QGuiApplication,
     QIcon,
     QPainter,
     QPixmap,
@@ -55,6 +56,7 @@ import config
 import engines
 import hotkey
 import i18n
+import menu_glass
 import shortcut
 import themes
 import win_input
@@ -256,6 +258,7 @@ class AppController(QObject):
         self._action_autostart: Optional[QAction] = None
         self._action_shortcut: Optional[QAction] = None
         self._action_hotkeys: Optional[QAction] = None
+        self._action_direction_auto: Optional[QAction] = None
         self._hotkey_dialog: Optional[HotkeyDialog] = None
         self._engine_group: Optional[QActionGroup] = None
         self._src_lang_group: Optional[QActionGroup] = None
@@ -269,6 +272,11 @@ class AppController(QObject):
         #: 期望热键（小写） -> 实际生效热键，例如 {"f9": "F10"}
         self._bound_keys: Dict[str, str] = {}
         self._select_busy: bool = False
+        #: 是否已连接系统深浅色变化信号（仅 start() 连接，shutdown() 断开）
+        self._color_scheme_connected: bool = False
+
+        # 首次启动（direction_auto=True）按系统语言套用默认翻译方向
+        self._apply_auto_direction()
 
         self._icon: QIcon = load_app_icon()
         self.float_window = FloatWindow(cfg)
@@ -342,6 +350,12 @@ class AppController(QObject):
                 self._tgt_lang_actions = store
                 group.triggered.connect(self._on_menu_tgt_lang_triggered)
 
+        # 自动选择方向（跟随系统）：勾选后按系统语言套用默认方向；手动改方向会自动取消勾选
+        lang_menu.addSeparator()
+        self._action_direction_auto = lang_menu.addAction(i18n.t("menu.direction_auto"))
+        self._action_direction_auto.setCheckable(True)
+        self._action_direction_auto.triggered.connect(self._on_menu_direction_auto_toggled)
+
         # 界面语言（互斥勾选：跟随系统 / 简体中文 / English）
         ui_lang_menu = menu.addMenu(i18n.t("menu.ui_lang"))
         self._ui_lang_group = QActionGroup(self)
@@ -354,7 +368,7 @@ class AppController(QObject):
             ui_lang_menu.addAction(action)
         self._ui_lang_group.triggered.connect(self._on_menu_ui_lang_triggered)
 
-        # 界面风格（互斥勾选：系统默认 / 马卡龙色 / 莫兰迪色 / 赛博风 / GTA6 风 / 像素风）
+        # 界面风格（互斥勾选：Apple 风格 / 跟随系统 / 马卡龙色 / 莫兰迪色 / 赛博风 / GTA6 风 / 像素风）
         theme_menu = menu.addMenu(i18n.t("menu.theme"))
         self._theme_group = QActionGroup(self)
         self._theme_group.setExclusive(True)
@@ -408,6 +422,8 @@ class AppController(QObject):
         action_quit.triggered.connect(self.quit)
 
         menu.aboutToShow.connect(self._refresh_menu)
+        # 菜单与全部子菜单使用毛玻璃效果（半透明底色 + Windows 亚克力模糊）
+        menu_glass.install(menu, self._theme_pref)
 
         self._menu = menu
         self.float_window.set_context_menu(menu)
@@ -422,6 +438,11 @@ class AppController(QObject):
         if old is not None:
             old.deleteLater()
 
+    def _theme_pref(self) -> str:
+        """读取配置里的界面风格（归一化后的风格名，未知值回退默认 Apple 风格）。"""
+        ui_cfg = self._cfg.get("ui")
+        return themes.normalize(ui_cfg.get("theme") if isinstance(ui_cfg, dict) else None)
+
     def _refresh_menu(self) -> None:
         """菜单弹出前按当前配置与实际热键刷新文案与勾选状态。"""
         self._refresh_key_labels()
@@ -435,6 +456,8 @@ class AppController(QObject):
             action.setChecked(code == source_lang)
         for code, action in self._tgt_lang_actions.items():
             action.setChecked(code == target_lang)
+        if self._action_direction_auto is not None:
+            self._action_direction_auto.setChecked(bool(self._cfg.get("direction_auto", True)))
 
         if self._action_auto_send is not None:
             self._action_auto_send.setChecked(bool(self._cfg.get("auto_send", True)))
@@ -446,7 +469,7 @@ class AppController(QObject):
         if self._ui_lang_group is not None:
             for action in self._ui_lang_group.actions():
                 action.setChecked(str(action.data() or "auto") == ui_pref)
-        theme_pref = themes.normalize(ui_cfg.get("theme") if isinstance(ui_cfg, dict) else None)
+        theme_pref = self._theme_pref()
         for name, action in self._theme_actions.items():
             action.setChecked(name == theme_pref)
 
@@ -509,6 +532,12 @@ class AppController(QObject):
         self._start_hotkeys()
         float_key, select_key = self._display_keys()
         self._refresh_key_labels()
+        # 「跟随系统」风格：Windows 切换深浅色时实时刷新界面
+        try:
+            QGuiApplication.styleHints().colorSchemeChanged.connect(self._on_color_scheme_changed)
+            self._color_scheme_connected = True
+        except Exception:  # noqa: BLE001 - 老版本 Qt 无此信号时忽略
+            self._color_scheme_connected = False
         if self._tray is not None and QSystemTrayIcon.isSystemTrayAvailable():
             self._tray.show()
             self._tray.showMessage(
@@ -635,12 +664,21 @@ class AppController(QObject):
         )
         return True, ""
 
+    def _on_color_scheme_changed(self, *_args: Any) -> None:
+        """系统深浅色切换：当前风格为「跟随系统」时刷新浮窗与划词弹窗。
+
+        Args:
+            *_args: Qt 信号附带的参数（忽略）。
+        """
+        if self._theme_pref() != "system":
+            return
+        self.float_window.apply_theme("system")
+        self.popup.apply_theme("system")
+
     def _on_menu_hotkeys(self) -> None:
         """菜单「快捷键设置…」：打开对话框，保存后立即应用；注册失败时留在对话框内提示。"""
         float_key, select_key = self._display_keys()
-        ui_cfg = self._cfg.get("ui")
-        theme = themes.normalize(ui_cfg.get("theme") if isinstance(ui_cfg, dict) else None)
-        dialog = HotkeyDialog(self._dialog_parent(), float_key, select_key, theme)
+        dialog = HotkeyDialog(self._dialog_parent(), float_key, select_key, self._theme_pref())
         self._hotkey_dialog = dialog
         try:
             while dialog.exec() == QDialog.DialogCode.Accepted:
@@ -716,6 +754,14 @@ class AppController(QObject):
     def shutdown(self) -> None:
         """停止热键线程、隐藏托盘与窗口。"""
         self._stop_hotkeys()
+        if self._color_scheme_connected:
+            self._color_scheme_connected = False
+            try:
+                QGuiApplication.styleHints().colorSchemeChanged.disconnect(
+                    self._on_color_scheme_changed
+                )
+            except Exception:  # noqa: BLE001 - 已断开时忽略
+                pass
         if self._tray is not None:
             try:
                 self._tray.hide()
@@ -793,10 +839,10 @@ class AppController(QObject):
         self.apply_theme(str(action.data() or themes.DEFAULT_THEME))
 
     def apply_theme(self, name: str) -> None:
-        """切换界面风格：写配置并立即刷新浮窗、划词弹窗与菜单勾选。
+        """切换界面风格：写配置并立即刷新浮窗、划词弹窗、菜单样式与勾选。
 
         Args:
-            name: 风格名，见 :data:`themes.THEME_ORDER`；未知值回退系统默认。
+            name: 风格名，见 :data:`themes.THEME_ORDER`；未知值回退默认 Apple 风格。
         """
         theme = themes.normalize(name)
         ui_cfg = self._cfg.get("ui")
@@ -806,10 +852,11 @@ class AppController(QObject):
         config.save_config(self._cfg)
         self.float_window.apply_theme(theme)
         self.popup.apply_theme(theme)
+        menu_glass.refresh_style(self._menu, theme)
         self._refresh_menu()
         self._notify(
             i18n.t("app.name"),
-            "%s：%s" % (i18n.t("menu.theme_switched"), i18n.t("theme." + theme)),
+            i18n.t("menu.theme_switched", name=i18n.t("theme." + theme)),
             warning=False,
         )
 
@@ -868,10 +915,48 @@ class AppController(QObject):
         """
         self._cfg["source_lang"] = source_lang
         self._cfg["target_lang"] = target_lang
+        # 用户手动选了方向：不再跟随系统自动覆盖
+        self._cfg["direction_auto"] = False
         config.save_config(self._cfg)
         self.float_window.refresh_lang_badge()
         if self.float_window.isVisible():
             self.float_window.retranslate()
+
+    def _apply_auto_direction(self) -> bool:
+        """direction_auto 为真时按系统语言套用默认翻译方向并写回配置。
+
+        Returns:
+            是否改动了翻译方向。
+        """
+        if not bool(self._cfg.get("direction_auto", True)):
+            return False
+        source_lang, target_lang = engines.auto_direction_pair()
+        if (self._cfg.get("source_lang"), self._cfg.get("target_lang")) == (
+            source_lang,
+            target_lang,
+        ):
+            return False
+        self._cfg["source_lang"] = source_lang
+        self._cfg["target_lang"] = target_lang
+        config.save_config(self._cfg)
+        return True
+
+    def _on_menu_direction_auto_toggled(self, checked: bool) -> None:
+        """菜单「自动选择方向（跟随系统）」勾选变化。
+
+        Args:
+            checked: 勾选时立即按系统语言套用默认方向；取消勾选则保持当前方向。
+        """
+        self._cfg["direction_auto"] = bool(checked)
+        if checked:
+            source_lang, target_lang = engines.auto_direction_pair()
+            self._cfg["source_lang"] = source_lang
+            self._cfg["target_lang"] = target_lang
+        config.save_config(self._cfg)
+        self.float_window.refresh_lang_badge()
+        if checked and self.float_window.isVisible():
+            self.float_window.retranslate()
+        self._refresh_menu()
 
     def _on_toggle_auto_send(self, checked: bool) -> None:
         """菜单「自动发送」勾选变化：写回配置。
@@ -1074,6 +1159,9 @@ def _run_check(app: QApplication, controller: AppController) -> int:
         controller._refresh_menu()
         app.processEvents()
 
+        pair0 = controller._current_pair()
+        direction_auto0 = bool(controller._cfg.get("direction_auto", True))
+
         controller.float_window.activate(0)
         app.processEvents()
         # 语言徽标（点击切换方向）：切一次再切回来，config.json 复原
@@ -1104,6 +1192,13 @@ def _run_check(app: QApplication, controller: AppController) -> int:
         float_window.hide()
         app.processEvents()
 
+        # 上面的手动切换会把 direction_auto 置为 False：恢复原方向与原设置（config 复原）
+        controller._cfg["source_lang"], controller._cfg["target_lang"] = pair0
+        controller._cfg["direction_auto"] = direction_auto0
+        float_window.refresh_lang_badge()
+        config.save_config(controller._cfg)
+        app.processEvents()
+
         controller.popup.show_content(
             "你好世界",
             "Hello, world",
@@ -1132,18 +1227,32 @@ def _run_check(app: QApplication, controller: AppController) -> int:
         controller.apply_ui_language(lang0)
         app.processEvents()
         assert float_window.windowTitle() == i18n.t("app.title"), "界面语言未恢复"
+        assert float_window._menu_btn.toolTip() == i18n.t("float.tip.menu"), "菜单按钮提示异常"
+        assert float_window._context_menu is controller._menu, "浮窗未挂载共用菜单"
+        assert controller._action_direction_auto is not None, "菜单缺少自动方向开关"
+        auto_src, auto_tgt = engines.auto_direction_pair()
+        assert (
+            auto_src in engines.LANGUAGES
+            and auto_tgt in engines.LANGUAGES
+            and auto_src != auto_tgt
+        ), "自动方向异常"
 
-        # 界面风格自检：切到赛博风再切回原设置（config 复原）
-        theme0 = themes.normalize(
-            (controller._cfg.get("ui") or {}).get("theme") if isinstance(controller._cfg.get("ui"), dict) else None
-        )
+        # 界面风格自检：默认 Apple 风格 + 菜单毛玻璃；切到赛博风再切回原设置（config 复原）
+        theme0 = controller._theme_pref()
+        assert themes.DEFAULT_THEME == "apple", "默认风格应为 Apple 风格"
+        assert getattr(controller._menu, "_cc_glass_hooked", False), "主菜单未启用毛玻璃"
+        assert getattr(float_window._lang_menu, "_cc_glass_hooked", False), "语言菜单未启用毛玻璃"
+        assert "QMenu::item:selected" in controller._menu.styleSheet(), "菜单毛玻璃样式未生效"
         controller.apply_theme("cyberpunk")
         app.processEvents()
         assert "#00E5FF" in float_window.styleSheet(), "界面风格未生效"
         assert "#0A0E1A" in controller.popup.styleSheet(), "划词弹窗风格未同步"
+        assert "rgba(12, 19, 34, 160)" in controller._menu.styleSheet(), "菜单毛玻璃未随风格切换"
         controller.apply_theme(theme0)
         app.processEvents()
         assert float_window.styleSheet() == themes.float_qss(theme0), "界面风格未恢复"
+        assert controller._menu.styleSheet() == themes.menu_qss(theme0), "菜单样式未恢复"
+        assert float_window._lang_menu.styleSheet() == themes.menu_qss(theme0), "语言菜单样式未恢复"
 
         # 快捷键设置对话框自检：构造、默认值、错误提示（不触碰真实热键）
         assert controller._action_hotkeys is not None, "菜单缺少快捷键设置"
@@ -1186,7 +1295,7 @@ def main(argv: Optional[list] = None) -> int:
     app.setQuitOnLastWindowClosed(False)
     # 浮窗翻译与划词翻译共用一个全局线程池，最多 1 个并发任务，
     # 避免连续输入时堆积大量线程与并发请求。
-    configure_pool(1)
+    configure_pool(2)
     app.setApplicationName(APP_NAME)
     app.setApplicationVersion(APP_VERSION)
     app.setWindowIcon(load_app_icon())

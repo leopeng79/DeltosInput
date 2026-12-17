@@ -6,6 +6,91 @@ this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.3.1] - 2026-12-17
+
+Default Apple-style interface with frosted-glass menus, system-aware default direction, an
+in-window menu button, and a CI fix.
+
+### Added
+
+- **Apple Style is now the default interface** — the floating window, selection popup, settings
+  dialog and buttons are restyled as an Apple-style professional panel: `#F5F5F7` light-gray card,
+  white input fields with subtle `#D2D2D7` borders, system-blue `#0071E3` accent and solid primary
+  buttons, 12 px radius, Segoe UI typography, pill language badge and thin overlay scrollbars.
+  **Follow System** stays in the Interface Style menu and now genuinely follows Windows: Apple
+  light in light mode, Apple dark (`#1C1C1E` + `#0A84FF`) in dark mode, switching live when Windows
+  changes theme. Existing users keep their saved `ui.theme`; unknown values fall back to Apple.
+- **Frosted-glass menus** — the shared menu (tray, ☰ button, right-click) and every submenu
+  (Engine, Language → Source / Target, Interface Language, Interface Style, plus the globe
+  language menu and text-field context menus) now use Windows acrylic background blur with a
+  translucent rounded panel, 1 px hairline border and crisp selected/checked/separator styling.
+  Menu palettes follow the active style (light and dark acrylic variants); on systems without
+  acrylic support the translucent rounded styling still applies.
+- **Menu button on the floating window** — a `☰` icon in the title bar (tooltip "Menu") opens
+  the same menu as the tray icon and the right-click menu, right-aligned below the button; it
+  stays available when the window is collapsed to its title bar. No more hunting for the tray
+  icon.
+- **First-run translation direction follows the system language** — on first launch the default
+  direction is picked from the Windows display language: Chinese → Simplified Chinese → English;
+  other supported languages → that language → English (e.g. French → English, Japanese → English);
+  English or unsupported languages → English → Simplified Chinese. Once you pick a direction
+  yourself (badge, globe menu, tray menu or Swap), your choice is remembered and no longer
+  overridden. Menu → Translation Language → **Auto direction (follow system)** turns it back on.
+  Older configs are migrated automatically: a non-default direction counts as manual, otherwise
+  as auto (`direction_auto` in `config.json`).
+
+### Changed
+
+- **New brand icon** — the app icon, tray icon, installer icon, desktop shortcut icon and
+  README logo now use the new glowing purple-to-cyan infinity-loop "CC" mark on a rounded dark
+  tile (`assets/logo_source.png` → `GitHub发布/make_logo.py` generates `cc_logo.png`, `cc_256/64/32.png`,
+  multi-size `cc.ico` and the embedded-PNG `logo.svg` / `logo-dark.svg` / `icon.svg`).
+
+### Fixed
+
+- **Placeholder and status text no longer cut off mid-sentence** — the input placeholder is now
+  concise in both languages (`Type Chinese → English on the right` / `输入中文，右侧显示英文…`, etc.)
+  and fits at both the default and the minimum window width for all 182 language directions; if the
+  window is dragged even narrower, `_fit_placeholder_text()` elides with a trailing `…` instead of
+  hard-clipping, the preview placeholder follows the same rule, and long footer status messages are
+  elided with the full text in the hover tooltip (the hint bar still hides first when space is
+  tight). The theme-switch toast is now localized for English too.
+- **GitHub Actions CI** — the lint step failed on every push because the Windows runner's default
+  shell (PowerShell) does not expand `*.py` wildcards for native commands, so pyflakes received
+  the literal pattern and exited with "Invalid argument". The workflow now runs
+  `python -m pyflakes .` (directory recursion, shell-independent).
+- **Stale desktop shortcut icon after a logo upgrade** — the portable build's desktop shortcut
+  and the installer's Desktop / Start Menu shortcuts no longer pin `IconLocation` to
+  `_internal/assets/cc.ico`; they leave it empty so Windows takes the icon embedded in
+  `CC输入法.exe` (the in-app "Create Desktop Shortcut" action, `create_shortcut.py` and the
+  installer all behave the same). Upgrading the exe with a new logo now updates the shortcut
+  icon automatically instead of hitting a stale icon-cache entry for the standalone .ico path.
+
+### Performance
+
+- **Faster auto fallback** — an engine that fails is cooled down for 60 seconds and moved behind
+  healthy engines, so `auto` mode stops paying the same timeout / rate-limit retry on every
+  keystroke (e.g. Google's 3.5 s connect timeout when it is unreachable, or Caiyun's 0.6 s retry).
+  A success clears the cooldown; an explicitly selected engine is still tried first.
+- **Long text translated in parallel chunks** — multi-chunk input is translated concurrently
+  (up to 3 chunks at a time, results reassembled in order; Caiyun stays sequential to respect its
+  free-token rate limit). Measured on a 1,665-character English→Chinese paragraph (5 MyMemory
+  chunks): 5.6 s → 2.8 s.
+- **Responsive typing** — the shared worker pool now allows 2 concurrent requests so a slow stale
+  request no longer blocks the translation of newly typed text; stale results are still discarded
+  by generation.
+- **Dead code removed** — unused helpers/constants (`i18n.get_language`, `autostart.SHORTCUT_DESC`,
+  `shortcut.DEFAULT_DESC`, `installer.INSTALLER_TITLE`, `installer.UNINSTALL_BAT`) deleted.
+
+### Tests
+
+- 252 automated tests (up from 229), adding `tests/test_direction_auto.py` for Windows LANGID /
+  locale mapping, system-based default direction, config migration, manual-choice persistence,
+  the menu auto-direction toggle and the title-bar menu button, plus `tests/test_win_blur.py` for
+  the acrylic helper, glass colour parsing, menu/submenu hooking and dark/light Follow System
+  resolution; `tests/test_themes.py` now covers the Apple palette, Follow System dark mode and
+  live theme switching of the glass menus.
+
 ## [0.3.0] - 2026-12-17
 
 Professional interface polish and editable hotkeys.
@@ -133,6 +218,7 @@ First public release.
 - **English and Chinese docs** — `README.md`, `README.zh-CN.md`, and `docs/DEVELOPMENT.zh-CN.md`
   (detailed developer notes).
 
+[0.3.1]: https://github.com/leopeng79/cc-input/releases/tag/v0.3.1
 [0.3.0]: https://github.com/leopeng79/cc-input/releases/tag/v0.3.0
 [0.2.0]: https://github.com/leopeng79/cc-input/releases/tag/v0.2.0
 [0.1.0]: https://github.com/leopeng79/cc-input/releases/tag/v0.1.0

@@ -142,6 +142,26 @@ def translate_into(app, window, text, expect=None):
 # ---------------------------------------------------------------------------
 # 构造与静态渲染属性
 # ---------------------------------------------------------------------------
+def test_placeholder_fits_or_elides_with_ellipsis(qapp):
+    """占位文案放得下就完整显示，放不下时右侧省略（以 … 结尾），绝不出现硬截断。"""
+    import ui_float
+
+    edit = ui_float._InputEdit()
+    edit.resize(90, 40)
+    edit.show()
+    qapp.processEvents()
+    full = i18n.t("float.placeholder.generic")
+    fitted = ui_float._fit_placeholder_text(edit, full)
+    assert fitted.endswith("…")
+    assert fitted != full
+    edit.resize(640, 40)
+    qapp.processEvents()
+    assert ui_float._fit_placeholder_text(edit, full) == full
+    edit.hide()
+    edit.deleteLater()
+    qapp.processEvents()
+
+
 def test_float_window_builds(qapp, cfg):
     window = ui_float.FloatWindow(cfg)
 
@@ -151,7 +171,8 @@ def test_float_window_builds(qapp, cfg):
     assert not bool(window.windowFlags() & Qt.WindowType.WindowStaysOnTopHint)
     assert window.is_pinned() is False
     assert window.testAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
-    assert window.width() == cfg["window"]["width"]
+    # 默认宽度 = 配置宽度；标题栏内容（徽标 / 下拉框 / 图标按钮）放不下时自动加宽
+    assert window.width() == max(cfg["window"]["width"], window._min_window_width())
     # 初始高度 = 两行输入区的紧凑高度（不再是固定的 280 大窗）
     window.show()
     qapp.processEvents()
@@ -192,7 +213,8 @@ def test_float_window_has_all_controls(qapp, cfg):
     assert badge is not None and "中文" in badge.text() and "English" in badge.text()
     assert "⇄" in badge.text()
 
-    assert "输入中文" in window._input_edit.placeholderText()
+    assert window._input_placeholder_full == "输入中文，右侧显示英文…"
+    assert window._input_edit.placeholderText()
     assert window._preview.isReadOnly()
     assert window._input_edit.acceptRichText() is False
 
@@ -282,9 +304,17 @@ def test_lang_menu_lists_all_languages_in_chinese(qapp, cfg):
 
 def test_theme_switch_updates_stylesheet_and_icons(qapp, cfg):
     window = ui_float.FloatWindow(cfg)
-    assert window._theme == "system"
-    assert "#FFFFFF" in window.styleSheet()
+    # 默认 Apple 风格：浅灰面板 + 12px 圆角
+    assert window._theme == "apple"
+    assert "#F5F5F7" in window.styleSheet()
     assert "border-radius: 12px" in window.styleSheet()
+
+    # 语言菜单（含子菜单）启用了毛玻璃：透明背景属性 + 菜单样式表
+    for menu in (window._lang_menu, window._lang_src_menu, window._lang_tgt_menu):
+        assert getattr(menu, "_cc_glass_hooked", False)
+        assert menu.testAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
+        assert "QMenu::item:selected" in menu.styleSheet()
+        assert themes.palette("apple")["glass_bg"] in menu.styleSheet()
 
     window.apply_theme("pixel")
     qapp.processEvents()
@@ -292,12 +322,14 @@ def test_theme_switch_updates_stylesheet_and_icons(qapp, cfg):
     assert "#1A1C2C" in window.styleSheet()
     assert "border-radius: 0px" in window.styleSheet()
     assert "#94B0C2" in window._status.styleSheet()
+    assert themes.palette("pixel")["glass_bg"] in window._lang_menu.styleSheet()
     assert not window._lang_btn.icon().isNull()
     assert not window._collapse_btn.icon().isNull()
 
-    # 未知风格回退系统默认
+    # 未知风格回退默认 Apple 风格
     window.apply_theme("no-such-theme")
-    assert window._theme == "system"
+    assert window._theme == "apple"
+    assert "#F5F5F7" in window.styleSheet()
     window.deleteLater()
     qapp.processEvents()
 
@@ -557,7 +589,7 @@ def test_popup_truncates_long_original_and_marks_error(qapp, cfg):
     assert source.startswith("原文：")
     assert source.endswith("…")
     assert len(source) <= 4 + ui_popup._ORIGINAL_MAX_CHARS + 1
-    assert "DC2626" in popup._body.styleSheet()
+    assert themes.palette(popup._theme)["error"] in popup._body.styleSheet()
     popup.hide()
     popup.deleteLater()
     qapp.processEvents()

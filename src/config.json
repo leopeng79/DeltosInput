@@ -3,6 +3,7 @@
   "select_hotkey": "F8",
   "source_lang": "zh-CN",
   "target_lang": "en",
+  "direction_auto": true,
   "engine": "auto",
   "auto_send": true,
   "debounce_ms": 350,
@@ -23,6 +24,6 @@
   },
   "ui": {
     "lang": "auto",
-    "theme": "system"
+    "theme": "apple"
   }
 }

@@ -141,6 +141,95 @@ def system_language() -> str:
         return EN
 
 
+#: Windows 主语言 ID（LANGID & 0x3FF）-> 应用支持的翻译语言代码
+_PRIMARY_LANG_CODES: Dict[int, str] = {
+    0x04: "zh-CN",  # 中文（简体 / 繁体 / 香港的主语言 ID 都是 0x04）
+    0x09: "en",
+    0x11: "ja",
+    0x12: "ko",
+    0x3E: "ms",
+    0x64: "fil",
+    0x1E: "th",
+    0x21: "id",
+    0x2A: "vi",
+    0x0C: "fr",
+    0x07: "de",
+    0x0A: "es",
+    0x16: "pt",
+}
+
+#: locale 名称前缀 -> 应用支持的翻译语言代码（非 Windows 回退用，按顺序匹配）
+_LOCALE_PREFIX_CODES: Tuple[Tuple[str, str], ...] = (
+    ("zh", "zh-CN"),
+    ("en", "en"),
+    ("ja", "ja"),
+    ("ko", "ko"),
+    ("ms", "ms"),
+    ("fil", "fil"),
+    ("tl", "fil"),
+    ("th", "th"),
+    ("id", "id"),
+    ("in", "id"),
+    ("vi", "vi"),
+    ("fr", "fr"),
+    ("de", "de"),
+    ("es", "es"),
+    ("pt", "pt"),
+)
+
+
+def language_code_from_langid(langid: int) -> str:
+    """把 Windows LANGID 映射为应用支持的翻译语言代码。
+
+    Args:
+        langid: ``GetUserDefaultUILanguage()`` 的返回值，例如 ``0x0804``（zh-CN）。
+
+    Returns:
+        14 种语言代码之一；不支持的语言返回 ``"en"``。
+    """
+    return _PRIMARY_LANG_CODES.get(int(langid) & 0x3FF, EN)
+
+
+def language_code_from_locale(name: str) -> str:
+    """把 locale 名称映射为应用支持的翻译语言代码。
+
+    Args:
+        name: locale 名称，例如 ``fr_FR`` / ``ja_JP``。
+
+    Returns:
+        14 种语言代码之一；无法识别时返回 ``"en"``。
+    """
+    lowered = str(name or "").strip().lower()
+    for prefix, code in _LOCALE_PREFIX_CODES:
+        if lowered.startswith(prefix):
+            return code
+    return EN
+
+
+def system_language_code() -> str:
+    """探测系统界面语言对应的翻译语言代码（14 种之一）。
+
+    Windows 下读取 ``GetUserDefaultUILanguage`` 的完整 LANGID 再按主语言 ID 映射；
+    其他平台退回 ``locale``；不支持的语言与任何异常都安全回退为 ``"en"``。
+
+    Returns:
+        14 种语言代码之一，例如 ``zh-CN`` / ``ja`` / ``fr`` / ``en``。
+    """
+    try:
+        import ctypes
+
+        langid = int(ctypes.windll.kernel32.GetUserDefaultUILanguage())
+        return language_code_from_langid(langid)
+    except Exception:  # noqa: BLE001 - 非 Windows 或调用失败时退回 locale
+        pass
+    try:
+        import locale
+
+        return language_code_from_locale(locale.getlocale()[0] or "")
+    except Exception:  # noqa: BLE001
+        return EN
+
+
 def resolve(pref: object) -> str:
     """把配置值解析为实际语言。
 
@@ -172,11 +261,6 @@ def set_language(pref: object) -> str:
     """
     global _current
     _current = resolve(pref)
-    return _current
-
-
-def get_language() -> str:
-    """返回当前生效的界面语言（``"zh"`` 或 ``"en"``）。"""
     return _current
 
 
@@ -222,9 +306,11 @@ _STRINGS: Dict[str, Tuple[str, str]] = {
     "menu.lang": ("翻译语言", "Translation Language"),
     "menu.src_lang": ("源语言", "Source Language"),
     "menu.tgt_lang": ("目标语言", "Target Language"),
+    "menu.direction_auto": ("自动选择方向（跟随系统）", "Auto direction (follow system)"),
     "menu.theme": ("界面风格", "Interface Style"),
-    "menu.theme_switched": ("界面风格已切换", "Interface style changed"),
-    "theme.system": ("系统默认", "System Default"),
+    "menu.theme_switched": ("界面风格已切换：{name}", "Interface style changed: {name}"),
+    "theme.apple": ("Apple 风格", "Apple Style"),
+    "theme.system": ("跟随系统", "Follow System"),
     "theme.macaron": ("马卡龙色", "Macaron"),
     "theme.morandi": ("莫兰迪色", "Morandi"),
     "theme.cyberpunk": ("赛博风", "Cyberpunk"),
@@ -331,7 +417,7 @@ _STRINGS: Dict[str, Tuple[str, str]] = {
         "Shift+Enter&nbsp;&nbsp;换行<br>"
         "Esc&nbsp;&nbsp;取消并隐藏<br>"
         "点击标题栏「简体中文 ⇄ English」&nbsp;&nbsp;交换源语言/目标语言<br>"
-        "标题栏图标（悬停显示作用）：地球 选语言 · 图钉 始终置顶 · 箭头 收起/展开 · ✕ 关闭<br>"
+        "标题栏图标（悬停显示作用）：地球 选语言 · 图钉 始终置顶 · 箭头 收起/展开 · ☰ 菜单 · ✕ 关闭<br>"
         "菜单「快捷键设置…」&nbsp;&nbsp;录制并修改浮窗 / 划词热键（即时生效）<br>"
         "拖动窗口边框 / 四角&nbsp;&nbsp;调整大小；输入变多窗口自动增高，删减自动回落<br><br>"
         "<b>免费引擎</b><br>"
@@ -351,7 +437,7 @@ _STRINGS: Dict[str, Tuple[str, str]] = {
         "Shift+Enter&nbsp;&nbsp;New line<br>"
         "Esc&nbsp;&nbsp;Cancel and hide<br>"
         'Click the "Chinese (Simplified) ⇄ English" badge in the title bar&nbsp;&nbsp;Swap source / target language<br>'
-        "Title-bar icons (hover to see what they do): globe = languages · pin = always on top · chevron = collapse / expand · ✕ = close<br>"
+        "Title-bar icons (hover to see what they do): globe = languages · pin = always on top · chevron = collapse / expand · ☰ = menu · ✕ = close<br>"
         'Menu "Hotkey Settings…"&nbsp;&nbsp;Record and change the floating-window / selection hotkeys (applied instantly)<br>'
         "Drag the window border / corners&nbsp;&nbsp;Resize; the window grows as you type more lines and shrinks back when you delete<br><br>"
         "<b>Free engines</b><br>"
@@ -390,25 +476,26 @@ _STRINGS: Dict[str, Tuple[str, str]] = {
     "popup.source": ("原文：{text}", "Source: {text}"),
     # ---- 浮窗 --------------------------------------------------------------
     "float.placeholder.zh_to_en": (
-        "在这里输入中文，右侧实时显示英文…",
-        "Type Chinese here — English appears on the right…",
+        "输入中文，右侧显示英文…",
+        "Type Chinese → English on the right",
     ),
     "float.placeholder.zh_to_other": (
-        "在这里输入中文，右侧实时显示译文…",
-        "Type Chinese here — the translation appears on the right…",
+        "输入中文，右侧显示译文…",
+        "Type Chinese → translation on right",
     ),
     "float.placeholder.en_to_zh": (
-        "在这里输入英文，右侧实时显示中文…",
-        "Type English here — Chinese appears on the right…",
+        "输入英文，右侧显示中文…",
+        "Type English → Chinese on the right",
     ),
     "float.placeholder.generic": (
-        "在这里输入文本，右侧实时显示译文…",
-        "Type text here — the translation appears on the right…",
+        "输入文本，右侧显示译文…",
+        "Type here → translation on the right",
     ),
     "float.placeholder.preview": ("译文将在这里实时出现", "Translation appears here in real time"),
     "float.tip.badge": ("交换源语言 / 目标语言", "Swap source / target language"),
     "float.tip.lang": ("选择语言", "Choose languages"),
     "float.tip.engine": ("翻译引擎", "Translation engine"),
+    "float.tip.menu": ("菜单", "Menu"),
     "float.tip.pin": ("始终置顶", "Always on top"),
     "float.tip.collapse": ("收起为标题栏", "Collapse to title bar"),
     "float.tip.expand": ("展开输入区", "Expand input area"),

@@ -18,9 +18,6 @@ import i18n
 
 #: 默认快捷方式名（不含 .lnk）
 DEFAULT_NAME = "CC输入法"
-#: 默认快捷方式描述
-DEFAULT_DESC = "CC 输入法 - 边写边译 / 划词翻译"
-
 #: CSIDL_DESKTOPDIRECTORY：当前用户桌面目录
 _CSIDL_DESKTOPDIRECTORY = 0x10
 
@@ -115,7 +112,9 @@ def create_lnk(
 def app_shortcut_spec() -> Dict[str, str]:
     """返回「当前正在运行的这个程序」对应的快捷方式参数。
 
-    - 绿色版（frozen）：目标 = exe 自身，无参数，工作目录 = exe 所在目录，图标 = 内置 cc.ico（找不到则用 exe 自带）；
+    - 绿色版（frozen）：目标 = exe 自身，无参数，工作目录 = exe 所在目录，图标 = 空（用 exe 自带的
+      内嵌图标：exe 升级换图标后快捷方式自动跟着变，不依赖 `_internal/assets/cc.ico` 这种会被
+      Windows 图标缓存认成旧图的独立文件路径）；
     - 源码运行：目标 = ``pythonw.exe``，参数 = ``"main.py"``，工作目录 = 代码目录，图标 = ``assets/cc.ico``。
 
     Returns:
@@ -124,19 +123,11 @@ def app_shortcut_spec() -> Dict[str, str]:
     if getattr(sys, "frozen", False):
         exe = os.path.abspath(sys.executable)
         exe_dir = os.path.dirname(exe)
-        icon = ""
-        for candidate in (
-            os.path.join(exe_dir, "_internal", "assets", "cc.ico"),
-            os.path.join(exe_dir, "assets", "cc.ico"),
-        ):
-            if os.path.isfile(candidate):
-                icon = candidate
-                break
         return {
             "target": exe,
             "arguments": "",
             "work_dir": exe_dir,
-            "icon_file": icon,
+            "icon_file": "",
         }
 
     code_dir = os.path.dirname(os.path.abspath(__file__))

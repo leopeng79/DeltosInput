@@ -95,9 +95,11 @@ class FakeEngine:
 def _isolate_engine_state():
     """每个用例前后清空缓存并重置 OpenAI 配置，避免用例间串味。"""
     engines.clear_cache()
+    engines.reset_engine_health()
     engines.configure_openai(None)
     yield
     engines.clear_cache()
+    engines.reset_engine_health()
     engines.configure_openai(None)
 
 
@@ -383,7 +385,8 @@ def test_mymemory_empty_translation_raises(fake_session):
         engines.MyMemoryEngine().translate("你好", "zh-CN", "en")
 
 
-def test_mymemory_chunks_long_text_under_450_bytes(fake_session):
+def test_mymemory_chunks_long_text_under_450_bytes(fake_session, monkeypatch):
+    monkeypatch.setattr(engines.MyMemoryEngine, "max_chunk_workers", 1)
     text = "".join("第%d句话说明了一个事实。" % i for i in range(1, 41))
     assert len(text.encode("utf-8")) > 450
 
@@ -551,6 +554,73 @@ def test_build_order_auto_prefers_caiyun_first():
 # ---------------------------------------------------------------------------
 # translate_with_fallback
 # ---------------------------------------------------------------------------
+def test_parallel_chunks_keep_order_and_run_concurrently():
+    """多块翻译并发执行、结果按原顺序拼接（长文本延迟从 N×RTT 降到约 1×RTT）。"""
+    import threading
+
+    class SlowChunkEngine(engines.BaseEngine):
+        key = "slow"
+        label = "Slow"
+        max_chunk_workers = 3
+
+        def __init__(self):
+            self.active = 0
+            self.peak = 0
+            self.lock = threading.Lock()
+
+        def translate(self, text, src, tgt):
+            return self._run_chunks(["A", "B", "C"], self._one)
+
+        def _one(self, chunk):
+            with self.lock:
+                self.active += 1
+                self.peak = max(self.peak, self.active)
+            time.sleep(0.15)
+            with self.lock:
+                self.active -= 1
+            return chunk.lower()
+
+    engine = SlowChunkEngine()
+    started = time.perf_counter()
+    result = engine.translate("x", "zh-CN", "en")
+    elapsed = time.perf_counter() - started
+    assert result == "abc"
+    assert engine.peak >= 2
+    assert elapsed < 0.35
+
+
+def test_failed_engine_is_demoted_for_later_auto_requests(monkeypatch):
+    """引擎失败后进入冷却期：下一次 auto 请求先走健康引擎，不再重复等它失败。"""
+    caiyun = FakeEngine("caiyun", "彩云小译", exc=engines.EngineError("timeout"))
+    mymemory = FakeEngine("mymemory", "MyMemory", result="MM")
+    monkeypatch.setitem(engines.ENGINES, "caiyun", caiyun)
+    monkeypatch.setitem(engines.ENGINES, "mymemory", mymemory)
+
+    first = engines.translate_with_fallback("你好", "zh-CN", "en", "auto")
+    assert first.engine_key == "mymemory"
+    assert len(caiyun.calls) == 1
+
+    second = engines.translate_with_fallback("再见", "zh-CN", "en", "auto")
+    assert second.engine_key == "mymemory"
+    assert len(caiyun.calls) == 1  # 冷却期内不再尝试彩云
+    assert len(mymemory.calls) == 2
+
+    # 用户显式指定彩云时仍优先尝试彩云
+    explicit = engines.translate_with_fallback("晚安", "zh-CN", "en", "caiyun")
+    assert explicit.engine_key == "mymemory"
+    assert len(caiyun.calls) == 2
+
+
+def test_engine_success_clears_cooldown(monkeypatch):
+    caiyun = FakeEngine("caiyun", "彩云小译", result="CY")
+    monkeypatch.setitem(engines.ENGINES, "caiyun", caiyun)
+    engines._mark_engine_failure("caiyun")
+    assert engines._healthy_first(["caiyun", "mymemory"]) == ["mymemory", "caiyun"]
+
+    engines.translate_with_fallback("你好", "zh-CN", "en", "caiyun")
+    assert engines._healthy_first(["caiyun", "mymemory"]) == ["caiyun", "mymemory"]
+
+
 def test_fallback_uses_next_engine_when_first_fails(monkeypatch):
     caiyun = FakeEngine("caiyun", "彩云小译", exc=engines.EngineError("彩云 rc=500"))
     mymemory = FakeEngine("mymemory", "MyMemory", result="Hello world")

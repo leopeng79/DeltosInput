@@ -42,6 +42,10 @@ DEFAULT_CONFIG: Dict[str, Any] = {
     "select_hotkey": "F8",
     "source_lang": "zh-CN",
     "target_lang": "en",
+    # 翻译方向是否跟随系统自动选择：True = 首次启动按系统语言选默认方向
+    # （中文系统 简体中文→English；其他系统 本机语言→English，English 系统 English→简体中文）；
+    # 用户手动改过方向（徽标 / 地球图标 / 菜单 / 交换）后自动变为 False 并一直沿用。
+    "direction_auto": True,
     "engine": "auto",
     "auto_send": True,
     "debounce_ms": 350,
@@ -55,8 +59,9 @@ DEFAULT_CONFIG: Dict[str, Any] = {
     # 桌面快捷方式自定义：name = 快捷方式名（不含 .lnk）；icon = 图标文件（.ico/.exe，空 = 用程序自带图标）
     "shortcut": {"name": "CC输入法", "icon": ""},
     # 界面语言：auto = 跟随系统（中文系统 → 简体中文，其余 → English）；zh = 简体中文；en = English
-    # 界面风格：见 themes.THEME_ORDER（system / macaron / morandi / cyberpunk / gta6 / pixel）
-    "ui": {"lang": "auto", "theme": "system"},
+    # 界面风格：见 themes.THEME_ORDER（apple / system / macaron / morandi / cyberpunk / gta6 / pixel）
+    # 默认 apple（Apple 专业面板风格）；system = 跟随系统深浅色（浅色 Apple 浅色 / 深色 Apple 深色）
+    "ui": {"lang": "auto", "theme": "apple"},
 }
 
 
@@ -97,6 +102,13 @@ def load_config(path: Optional[str] = None) -> Dict[str, Any]:
         return cfg
     if isinstance(data, dict):
         _merge(cfg, data)
+        if "direction_auto" not in data:
+            # 旧版配置没有 direction_auto：文件里已显式改过方向（不是默认 简体中文→English）的
+            # 视为手动设置并保留原方向；没写过方向或仍是默认方向的视为「跟随系统」。
+            cfg["direction_auto"] = (
+                data.get("source_lang", "zh-CN"),
+                data.get("target_lang", "en"),
+            ) == ("zh-CN", "en")
     return cfg
 
 

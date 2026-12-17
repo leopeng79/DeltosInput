@@ -20,8 +20,9 @@ import threading
 import time
 import uuid
 from collections import OrderedDict
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Callable, Dict, List, Optional, Tuple
 
 import requests
 
@@ -84,6 +85,24 @@ def badge_label(src: str, tgt: str) -> str:
     """
     return "%s%s%s" % (i18n.lang_name(src), SWAP_SYMBOL, i18n.lang_name(tgt))
 
+
+def auto_direction_pair() -> Tuple[str, str]:
+    """按系统界面语言给出首次启动的默认翻译方向。
+
+    - 中文系统：``("zh-CN", "en")``（中文界面：写中文看英文）；
+    - 其他系统且本机语言在支持列表内：``(本机语言, "en")``，例如法语系统 → ``("fr", "en")``；
+    - 本机语言为 English 或不在支持列表内：``("en", "zh-CN")``（写英文看中文）。
+
+    Returns:
+        ``(源语言代码, 目标语言代码)``，两者不同且都在 :data:`LANGUAGES` 内。
+    """
+    code = i18n.system_language_code()
+    if code == "zh-CN":
+        return "zh-CN", "en"
+    if code == "en" or code not in LANGUAGES:
+        return "en", "zh-CN"
+    return code, "en"
+
 #: 引擎显示名（``auto`` 为自动模式），全项目唯一来源：
 #: 浮窗下拉框、托盘菜单、关于对话框都从这里取名字。
 ENGINE_LABELS: Dict[str, str] = {
@@ -123,7 +142,7 @@ CACHE_MAX_SIZE = 200
 RETRY_BACKOFF_SECONDS = 0.6
 
 #: 应用版本号（唯一来源：User-Agent、关于框、--version 均取自这里）
-APP_VERSION = "0.3.0"
+APP_VERSION = "0.3.1"
 
 USER_AGENT = (
     "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
@@ -347,6 +366,29 @@ class BaseEngine:
     err_request: str = "翻译请求失败"
     #: 响应无法解析为 JSON 时的错误消息前缀
     err_parse: str = "翻译响应无法解析"
+    #: 长文本分块翻译时的最大并发数（1 = 顺序逐块；受免费接口限流约束的引擎会调小）
+    max_chunk_workers: int = 3
+
+    def _run_chunks(self, chunks: List[str], func: Callable[[str], str]) -> str:
+        """把分块结果按原顺序拼成完整译文；多块时并发请求以降低长文本延迟。
+
+        Args:
+            chunks: :func:`chunk_text` 切好的文本块列表。
+            func: 单块翻译函数（接收文本块，返回该块译文）。
+
+        Returns:
+            按分块原顺序拼接的完整译文。
+
+        Raises:
+            EngineError: 任一块翻译失败时向上抛出（与顺序执行时的异常一致）。
+        """
+        if not chunks:
+            return ""
+        workers = max(1, min(int(self.max_chunk_workers), len(chunks)))
+        if workers <= 1:
+            return "".join(func(chunk) for chunk in chunks)
+        with ThreadPoolExecutor(max_workers=workers, thread_name_prefix="cc-chunk") as pool:
+            return "".join(pool.map(func, chunks))
 
     def available(self) -> bool:
         """该引擎当前是否可用（例如是否已完成配置）。
@@ -405,6 +447,8 @@ class CaiyunEngine(BaseEngine):
     label = "彩云小译"
     url = "https://api.interpreter.caiyunai.com/v1/translator"
     token = "token 3975l6lr5pcbvidl6jl2"
+    # 免费 token 有短时限流，长文本保持顺序逐块翻译
+    max_chunk_workers = 1
     chunk_limit = DEFAULT_CHUNK_LIMIT
     err_request = "彩云小译请求失败"
     err_parse = "彩云小译响应无法解析"
@@ -449,10 +493,10 @@ class CaiyunEngine(BaseEngine):
             )
         trans_type = "%s2%s" % (self.CODE_MAP[resolved_src], self.CODE_MAP[resolved_tgt])
 
-        results: List[str] = []
-        for chunk in chunk_text(cleaned, limit=self.chunk_limit):
-            results.append(self._translate_chunk(chunk, trans_type))
-        return "".join(results)
+        return self._run_chunks(
+            chunk_text(cleaned, limit=self.chunk_limit),
+            lambda chunk: self._translate_chunk(chunk, trans_type),
+        )
 
     def _translate_chunk(self, text: str, trans_type: str) -> str:
         """翻译单个文本块；遇到限流（403/429）短退避后重试一次。
@@ -546,10 +590,10 @@ class MyMemoryEngine(BaseEngine):
         resolved_src, resolved_tgt = _resolve_pair(src, tgt, cleaned)
         langpair = "%s|%s" % (resolved_src, resolved_tgt)
 
-        results: List[str] = []
-        for chunk in chunk_text(cleaned, limit=self.chunk_limit, by_bytes=True):
-            results.append(self._translate_chunk(chunk, langpair))
-        return "".join(results)
+        return self._run_chunks(
+            chunk_text(cleaned, limit=self.chunk_limit, by_bytes=True),
+            lambda chunk: self._translate_chunk(chunk, langpair),
+        )
 
     def _translate_chunk(self, text: str, langpair: str) -> str:
         """翻译单个文本块。
@@ -637,10 +681,10 @@ class GoogleEngine(BaseEngine):
             return ""
         resolved_src, resolved_tgt = _resolve_pair(src, tgt, cleaned)
 
-        results: List[str] = []
-        for chunk in chunk_text(cleaned, limit=self.chunk_limit):
-            results.append(self._translate_chunk(chunk, resolved_src, resolved_tgt))
-        return "".join(results)
+        return self._run_chunks(
+            chunk_text(cleaned, limit=self.chunk_limit),
+            lambda chunk: self._translate_chunk(chunk, resolved_src, resolved_tgt),
+        )
 
     def _translate_chunk(self, text: str, src: str, tgt: str) -> str:
         """翻译单个文本块。
@@ -921,10 +965,10 @@ class CustomEngine(BaseEngine):
                     pair=pair_label(resolved_src, resolved_tgt),
                 )
             )
-        results: List[str] = []
-        for chunk in chunk_text(cleaned, limit=self.chunk_limit):
-            results.append(self._translate_chunk(chunk, resolved_src, resolved_tgt))
-        return "".join(results)
+        return self._run_chunks(
+            chunk_text(cleaned, limit=self.chunk_limit),
+            lambda chunk: self._translate_chunk(chunk, resolved_src, resolved_tgt),
+        )
 
     def _translate_chunk(self, text: str, src: str, tgt: str) -> str:
         """按引擎类型构造请求并解析译文。"""
@@ -1090,6 +1134,58 @@ ENGINES: Dict[str, BaseEngine] = {
 #: auto 模式下的尝试顺序（openai 排在最后，避免免费链路未测就产生费用）
 AUTO_ORDER: List[str] = ["caiyun", "mymemory", "google"]
 
+#: 引擎失败后的冷却秒数：冷却期内自动回退把它排到健康引擎之后（避免每次都等它超时）
+ENGINE_COOLDOWN_SECONDS = 60.0
+
+#: 引擎 key -> 冷却截止时间（time.monotonic()）
+_ENGINE_HEALTH: Dict[str, float] = {}
+_HEALTH_LOCK = threading.Lock()
+
+
+def _mark_engine_failure(key: str) -> None:
+    """记录引擎失败：进入冷却期，后续自动请求优先走健康引擎。
+
+    Args:
+        key: 引擎 key。
+    """
+    with _HEALTH_LOCK:
+        _ENGINE_HEALTH[key] = time.monotonic() + ENGINE_COOLDOWN_SECONDS
+
+
+def _mark_engine_success(key: str) -> None:
+    """记录引擎成功：立即解除冷却。
+
+    Args:
+        key: 引擎 key。
+    """
+    with _HEALTH_LOCK:
+        _ENGINE_HEALTH.pop(key, None)
+
+
+def reset_engine_health() -> None:
+    """清空全部引擎的冷却状态（测试与切换配置后复位用）。"""
+    with _HEALTH_LOCK:
+        _ENGINE_HEALTH.clear()
+
+
+def _healthy_first(chain: List[str]) -> List[str]:
+    """把仍在冷却期的引擎移到候选链末尾（保持各自原有相对顺序）。
+
+    Args:
+        chain: 原候选引擎 key 列表。
+
+    Returns:
+        健康引擎在前、冷却引擎在后的新列表；没有引擎在冷却期时原样返回。
+    """
+    now = time.monotonic()
+    with _HEALTH_LOCK:
+        cooling = {key for key, until in _ENGINE_HEALTH.items() if until > now}
+    if not cooling:
+        return chain
+    healthy = [key for key in chain if key not in cooling]
+    cooled = [key for key in chain if key in cooling]
+    return healthy + cooled
+
 
 # ---------------------------------------------------------------------------
 # 缓存
@@ -1203,8 +1299,8 @@ def _build_order(preferred: str) -> List[str]:
         if engine.available():
             chain.append(key)
     if not preferred or preferred == "auto" or preferred not in ENGINES:
-        return chain
-    return [preferred] + [key for key in chain if key != preferred]
+        return _healthy_first(chain)
+    return [preferred] + _healthy_first([key for key in chain if key != preferred])
 
 
 def _engine_supports(engine: Any, src: str, tgt: str) -> bool:
@@ -1290,11 +1386,13 @@ def translate_with_fallback(
         try:
             translated = engine.translate(source_text, resolved_src, tgt)
         except Exception as exc:  # noqa: BLE001 - 逐个引擎回退，需捕获所有异常
+            _mark_engine_failure(engine_key)
             errors.append(
                 "%s: %s" % (engine_label(engine.key, engine.label), _brief(exc))
             )
             continue
         if not translated or not translated.strip():
+            _mark_engine_failure(engine_key)
             errors.append(
                 i18n.t(
                     "engine.fallback.empty_result",
@@ -1302,6 +1400,7 @@ def translate_with_fallback(
                 )
             )
             continue
+        _mark_engine_success(engine_key)
         elapsed_ms = (time.perf_counter() - started) * 1000.0
         result = TranslateResult(
             text=translated,

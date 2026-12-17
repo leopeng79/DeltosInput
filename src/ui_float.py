@@ -11,7 +11,7 @@ Shift+Enter 换行、Esc 取消。目标语言由 config["source_lang"/"target_l
 - 标题栏「语言 ▾」：直接列出全部翻译方向（中文 ⇄ English / 日本語 / 韩语 / 马来语 / 菲律宾语），
   徽标「中文 ⇄ English」点击仍是快速反向。
 
-翻译走全局 QThreadPool（并发数由 :func:`configure_pool` 限制，默认 1），
+翻译走全局 QThreadPool（并发数由 :func:`configure_pool` 限制，默认 2），
 结果通过 Qt 信号回到主线程；用 generation 计数丢弃过期结果，避免旧请求的译文
 覆盖新输入。排队中的过期任务在真正发请求前就会被跳过。
 """
@@ -38,6 +38,7 @@ from PySide6.QtCore import (
 )
 from PySide6.QtGui import (
     QColor,
+    QFontMetrics,
     QGuiApplication,
     QIcon,
     QInputMethodEvent,
@@ -65,6 +66,7 @@ from PySide6.QtWidgets import (
 import config
 import engines
 import i18n
+import menu_glass
 import themes
 import win_input
 
@@ -112,6 +114,29 @@ def _placeholder_text(source_lang: str, target_lang: str) -> str:
     return i18n.t("float.placeholder.generic")
 
 
+def _fit_placeholder_text(edit: Any, text: str) -> str:
+    """把占位文案按控件当前可用宽度做右侧省略，窄窗时不会被硬截断。
+
+    Args:
+        edit: 文本控件（QTextEdit / QTextBrowser）。
+        text: 完整占位文案。
+
+    Returns:
+        放得下时原样返回；放不下时返回以「…」结尾的省略文案。
+    """
+    try:
+        viewport = edit.viewport()
+        avail = viewport.width() - 2 * int(round(edit.document().documentMargin())) - 2
+        if avail <= 0:
+            return text
+        metrics = QFontMetrics(edit.font())
+        if metrics.horizontalAdvance(text) <= avail:
+            return text
+        return metrics.elidedText(text, Qt.TextElideMode.ElideRight, avail)
+    except Exception:  # noqa: BLE001 - 取不到宽度时退回完整文案
+        return text
+
+
 def _engine_item_text(key: str) -> str:
     """返回引擎下拉框中某项的显示文字（auto 用短名，其余走 i18n）。
 
@@ -135,7 +160,7 @@ def _paint_icon(kind: str, color: str) -> QPixmap:
 
     Args:
         kind: 图标类型：``globe``（语言）/ ``pin``（钉住）/ ``chevron_up``（收起）/
-            ``chevron_down``（展开）/ ``close``（关闭）。
+            ``chevron_down``（展开）/ ``menu``（菜单）/ ``close``（关闭）。
         color: 线条颜色，例如 ``#6B7280``。
 
     Returns:
@@ -180,6 +205,10 @@ def _paint_icon(kind: str, color: str) -> QPixmap:
         painter.drawPolyline([QPointF(4.0, 10.0), QPointF(8.0, 6.0), QPointF(12.0, 10.0)])
     elif kind == "chevron_down":
         painter.drawPolyline([QPointF(4.0, 6.0), QPointF(8.0, 10.0), QPointF(12.0, 6.0)])
+    elif kind == "menu":
+        # 菜单（三条横线）
+        for y in (4.0, 8.0, 12.0):
+            painter.drawLine(QPointF(3.2, y), QPointF(12.8, y))
     elif kind == "close":
         painter.drawLine(QPointF(4.5, 4.5), QPointF(11.5, 11.5))
         painter.drawLine(QPointF(11.5, 4.5), QPointF(4.5, 11.5))
@@ -276,7 +305,26 @@ class _TranslateBridge(QObject):
     done = Signal(int, object, str)
 
 
-class _InputEdit(QTextEdit):
+class _GlassContextMenuMixin:
+    """给 QTextEdit / QTextBrowser 的标准右键菜单（复制/粘贴/全选）套上毛玻璃样式。
+
+    子类在创建后把 ``_glass_theme_getter`` 设为返回当前风格名的可调用对象即可生效。
+    """
+
+    _glass_theme_getter: Optional[Callable[[], str]] = None
+
+    def contextMenuEvent(self, event) -> None:  # type: ignore[override]
+        getter = self._glass_theme_getter
+        if getter is None:
+            super().contextMenuEvent(event)  # type: ignore[misc]
+            return
+        menu = self.createStandardContextMenu()  # type: ignore[attr-defined]
+        menu_glass.install(menu, getter)
+        menu.exec(event.globalPos())
+        menu.deleteLater()
+
+
+class _InputEdit(_GlassContextMenuMixin, QTextEdit):
     """输入框：拦截 Enter / Ctrl+Enter / Esc，并把 Shift+Enter 留给换行。
 
     中文输入法组词态通过 :meth:`inputMethodEvent` 记录的 ``_preedit`` 判断
@@ -348,6 +396,10 @@ class _InputEdit(QTextEdit):
         super().keyPressEvent(event)
 
 
+class _PreviewBrowser(_GlassContextMenuMixin, QTextBrowser):
+    """译文预览区：只读文本浏览框，右键菜单同样使用毛玻璃样式。"""
+
+
 class FloatWindow(QWidget):
     """CC 输入法主浮窗（边写边译）。
 
@@ -389,6 +441,8 @@ class FloatWindow(QWidget):
         self._status_text: str = ""
         self._status_error: bool = False
         self._auto_width: int = 0
+        self._input_placeholder_full: str = ""
+        self._preview_placeholder_full: str = i18n.t("float.placeholder.preview")
 
         self._bridge = _TranslateBridge(self)
         self._bridge.done.connect(self._on_translate_done)
@@ -495,6 +549,8 @@ class FloatWindow(QWidget):
         self._lang_src_menu.triggered.connect(self._on_lang_action_triggered)
         self._lang_tgt_menu.triggered.connect(self._on_lang_action_triggered)
         self._lang_menu.aboutToShow.connect(self._sync_lang_menu)
+        # 语言菜单及其「源语言 / 目标语言」子菜单使用毛玻璃效果
+        menu_glass.install(self._lang_menu, lambda: self._theme)
         self._lang_btn.setMenu(self._lang_menu)
 
         # 钉住（始终置顶）：图钉图标，勾选后变蓝
@@ -534,6 +590,11 @@ class FloatWindow(QWidget):
         self._icon_buttons["close"] = self._close_btn
         self._close_btn.clicked.connect(self._on_cancel)
 
+        # 菜单：三条横线图标，点开与托盘共用的菜单（常用操作 / 翻译设置 / 快捷键…）
+        self._menu_btn = _make_icon_button(card, "menu", i18n.t("float.tip.menu"), colors)
+        self._icon_buttons["menu"] = self._menu_btn
+        self._menu_btn.clicked.connect(self._on_menu_clicked)
+
         title_bar.addWidget(self._title_label)
         title_bar.addWidget(self._lang_badge)
         title_bar.addWidget(self._lang_btn)
@@ -541,6 +602,7 @@ class FloatWindow(QWidget):
         title_bar.addWidget(self._pin_btn)
         title_bar.addWidget(self._collapse_btn)
         title_bar.addWidget(self._engine_combo)
+        title_bar.addWidget(self._menu_btn)
         title_bar.addWidget(self._close_btn)
         self._title_bar = title_bar
         layout.addLayout(title_bar)
@@ -560,13 +622,17 @@ class FloatWindow(QWidget):
         self._input_edit.setPlaceholderText(i18n.t("float.placeholder.zh_to_en"))
         self._input_edit.setAcceptRichText(False)
         self._input_edit.setTabChangesFocus(True)
+        self._input_edit._glass_theme_getter = lambda: self._theme
 
-        self._preview = QTextBrowser(splitter)
+        self._preview = _PreviewBrowser(splitter)
         self._preview.setObjectName("preview")
-        self._preview.setPlaceholderText(i18n.t("float.placeholder.preview"))
+        self._preview_placeholder_full = i18n.t("float.placeholder.preview")
+        self._preview.setPlaceholderText(self._preview_placeholder_full)
         self._preview.setReadOnly(True)
         self._preview.setOpenExternalLinks(False)
+        self._preview._glass_theme_getter = lambda: self._theme
 
+        splitter.splitterMoved.connect(self._update_placeholder_fit)
         splitter.addWidget(self._input_edit)
         splitter.addWidget(self._preview)
         splitter.setStretchFactor(0, 1)
@@ -583,6 +649,7 @@ class FloatWindow(QWidget):
         footer.setContentsMargins(0, 0, 0, 0)
         footer.setSpacing(8)
         self._status = QLabel(i18n.t("float.status.ready"), self._footer)
+        self._status_text = i18n.t("float.status.ready")
         self._status.setObjectName("statusLabel")
         self._hint_label = QLabel(i18n.t("float.hint"), self._footer)
         self._hint_label.setObjectName("hintLabel")
@@ -677,7 +744,10 @@ class FloatWindow(QWidget):
             self._suppress_resize = False
 
     def _update_hint_visibility(self) -> None:
-        """底部提示文案空间不足时自动隐藏，优先保证左侧状态文字完整显示。"""
+        """底部提示文案空间不足时自动隐藏，优先保证左侧状态文字完整显示。
+
+        空间仍不够时状态文字右侧省略（完整内容放进悬停提示），不做硬截断。
+        """
         if self._footer is None or self._hint_label is None or self._status is None:
             return
         if self._collapsed:
@@ -699,10 +769,20 @@ class FloatWindow(QWidget):
             om = root.contentsMargins()
             outer_h = om.left() + om.right()
         available = self.width() - inner - card_h - outer_h
-        needed = self._status.sizeHint().width() + spacing + self._hint_label.sizeHint().width()
-        show_hint = needed <= available
+        metrics = QFontMetrics(self._status.font())
+        status_w = metrics.horizontalAdvance(self._status_text) if self._status_text else 0
+        hint_w = self._hint_label.sizeHint().width()
+        show_hint = status_w + spacing + hint_w <= available
         if self._hint_label.isVisible() != show_hint:
             self._hint_label.setVisible(show_hint)
+        status_avail = available - ((spacing + hint_w) if show_hint else 0)
+        text = self._status_text
+        if text and status_avail > 0 and metrics.horizontalAdvance(text) > status_avail:
+            self._status.setText(metrics.elidedText(text, Qt.TextElideMode.ElideRight, status_avail))
+            self._status.setToolTip(text)
+        else:
+            self._status.setText(text)
+            self._status.setToolTip("")
 
     def _min_window_width(self) -> int:
         """标题栏完整显示（不截断徽标 / 引擎下拉框）所需的最小窗口宽度。
@@ -990,9 +1070,13 @@ class FloatWindow(QWidget):
         """
         self._theme = themes.normalize(name if name is not None else self._configured_theme())
         self.setStyleSheet(themes.float_qss(self._theme))
+        # 语言菜单（含子菜单）跟随当前风格刷新毛玻璃样式表
+        if hasattr(self, "_lang_menu"):
+            menu_glass.refresh_style(self._lang_menu, self._theme)
         self._refresh_icon("globe", "globe")
         self._refresh_icon("pin", "pin")
         self._refresh_icon("chevron", "chevron_down" if self._collapsed else "chevron_up")
+        self._refresh_icon("menu", "menu")
         self._refresh_icon("close", "close")
         self._status.setStyleSheet(
             "color: %s;" % themes.status_color(self._theme, self._status_error)
@@ -1003,7 +1087,7 @@ class FloatWindow(QWidget):
         """按当前主题重新生成某个图标按钮的图标。
 
         Args:
-            key: 图标按钮键（globe / pin / chevron / close）。
+            key: 图标按钮键（globe / pin / chevron / menu / close）。
             kind: 图标类型，见 :func:`_paint_icon`。
         """
         button = self._icon_buttons.get(key)
@@ -1080,6 +1164,8 @@ class FloatWindow(QWidget):
             return
         self._cfg["source_lang"] = source_lang
         self._cfg["target_lang"] = target_lang
+        # 用户手动选了方向：不再跟随系统自动覆盖
+        self._cfg["direction_auto"] = False
         try:
             config.save_config(self._cfg)
         except Exception:  # noqa: BLE001 - 保存失败不影响本次切换
@@ -1104,7 +1190,25 @@ class FloatWindow(QWidget):
             # _build_ui 还没建到输入框（refresh_lang_badge 被提前调用时）直接跳过
             return
         source_lang, target_lang = self._lang_pair()
-        input_edit.setPlaceholderText(_placeholder_text(source_lang, target_lang))
+        self._input_placeholder_full = _placeholder_text(source_lang, target_lang)
+        input_edit.setPlaceholderText(
+            _fit_placeholder_text(input_edit, self._input_placeholder_full)
+        )
+
+    def _update_placeholder_fit(self, *_args: Any) -> None:
+        """按当前输入区 / 预览区宽度刷新占位文案（窄窗自动省略，避免显示不全）。"""
+        input_edit = getattr(self, "_input_edit", None)
+        preview = getattr(self, "_preview", None)
+        if input_edit is None or preview is None:
+            return
+        if self._input_placeholder_full:
+            input_edit.setPlaceholderText(
+                _fit_placeholder_text(input_edit, self._input_placeholder_full)
+            )
+        if self._preview_placeholder_full:
+            preview.setPlaceholderText(
+                _fit_placeholder_text(preview, self._preview_placeholder_full)
+            )
 
     def swap_languages(self) -> None:
         """交换源语言与目标语言（点击徽标 / 菜单「⇄ 交换源语言/目标语言」）。
@@ -1130,6 +1234,7 @@ class FloatWindow(QWidget):
         self._lang_badge.setToolTip(i18n.t("float.tip.badge"))
         self._lang_btn.setToolTip(i18n.t("float.tip.lang"))
         self._pin_btn.setToolTip(i18n.t("float.tip.pin"))
+        self._menu_btn.setToolTip(i18n.t("float.tip.menu"))
         self._collapse_btn.setToolTip(
             i18n.t("float.tip.expand") if self._collapsed else i18n.t("float.tip.collapse")
         )
@@ -1144,20 +1249,31 @@ class FloatWindow(QWidget):
             action.setText(i18n.lang_name(code))
         for code, action in self._tgt_actions.items():
             action.setText(i18n.lang_name(code))
-        self._preview.setPlaceholderText(i18n.t("float.placeholder.preview"))
+        self._preview_placeholder_full = i18n.t("float.placeholder.preview")
         self._engine_combo.setToolTip(i18n.t("float.tip.engine"))
         self.refresh_lang_badge()
+        self._update_placeholder_fit()
         if not self._inflight and not self._translated_text:
             self._set_status(i18n.t("float.status.ready"))
         self._update_hint_visibility()
 
     def set_context_menu(self, menu: QMenu) -> None:
-        """挂载与托盘共用的右键菜单。
+        """挂载与托盘共用的右键菜单（标题栏「菜单」按钮与窗口右键都用它）。
 
         Args:
             menu: 共享菜单实例。
         """
         self._context_menu = menu
+
+    def _on_menu_clicked(self) -> None:
+        """标题栏「菜单」按钮：在按钮下方弹出共用菜单（右对齐按钮右缘，超出屏幕时由 Qt 自动收回）。"""
+        menu = self._context_menu
+        if menu is None:
+            return
+        btn = self._menu_btn
+        corner = btn.mapToGlobal(QPoint(btn.width(), btn.height() + 4))
+        hint = menu.sizeHint()
+        menu.popup(QPoint(corner.x() - hint.width(), corner.y()))
 
     # -- 内部逻辑 ---------------------------------------------------------
     def _current_engine_key(self) -> str:
@@ -1404,6 +1520,9 @@ class FloatWindow(QWidget):
             finally:
                 self._suppress_resize = False
         self._update_hint_visibility()
+        # 子控件布局在 resizeEvent 之后才生效：下一轮事件循环再按新宽度适配占位文案
+        self._update_placeholder_fit()
+        QTimer.singleShot(0, self._update_placeholder_fit)
 
     def leaveEvent(self, event) -> None:
         """鼠标离开窗口：恢复默认指针。

@@ -1,4 +1,4 @@
-# CC 输入法（边写边译 · 划词翻译 · 多引擎）v0.3.0
+# CC 输入法（边写边译 · 划词翻译 · 多引擎）v0.3.1
 
 一个 Windows 桌面小工具：**打中文的同时在右侧实时看到译文**，按 Enter 一键把译文上屏发送；
 **选中任意文本按快捷键，弹窗显示译文**。带托盘、共享右键菜单、多引擎自动回退。
@@ -86,7 +86,7 @@ dist/CC输入法/
 
 - **便携**：配置写在 exe 同目录的 `config.json`（`config.py` 里 `sys.frozen` 时取 `os.path.dirname(sys.executable)`），拷走整个文件夹就连配置一起带走。
 - **卸载**：删除整个 `dist/CC输入法/` 文件夹即卸载；不写注册表、不写 `%APPDATA%`、不在系统目录留任何文件。
-- **安装版**（`installer.py`，Tkinter 向导，纯标准库）做四件事：解压内嵌的绿色版到目标目录 → 在桌面和开始菜单建 `CC输入法.lnk`（目标 = 安装目录的 `CC输入法.exe`，图标 `_internal/assets/cc.ico`，工作目录 = 安装目录）→ 写一份 `卸载.bat` 到安装目录 → 可选「安装完成后立即启动」。
+- **安装版**（`installer.py`，Tkinter 向导，纯标准库）做四件事：解压内嵌的绿色版到目标目录 → 在桌面和开始菜单建 `CC输入法.lnk`（目标 = 安装目录的 `CC输入法.exe`，图标 = exe 自带内嵌图标，工作目录 = 安装目录）→ 写一份 `卸载.bat` 到安装目录 → 可选「安装完成后立即启动」。
   - 覆盖安装会**保留已有的 `config.json`**（不覆盖用户配置）；
   - 不请求管理员权限（默认装到 `%LOCALAPPDATA%\Programs\CC输入法`，当前用户可写）；
   - `卸载.bat` 只删除**目标指向本安装目录**的快捷方式（用 PowerShell 检查 `.lnk` 的 TargetPath，避免误删源码运行方式的快捷方式），然后延迟删除安装目录；
@@ -105,12 +105,14 @@ dist/CC输入法/
 
 | 场景 | 怎么做 |
 | --- | --- |
-| 应用内一键创建（默认） | 托盘 / 浮窗右键菜单 → `创建桌面快捷方式`：按当前运行形态（绿色版 = `CC输入法.exe`；源码 = `pythonw main.py`）在桌面建 `CC输入法.lnk` |
+| 应用内一键创建（默认） | 托盘 / 浮窗右键菜单 → `创建桌面快捷方式`：按当前运行形态（绿色版 = `CC输入法.exe`，图标 = exe 内嵌图标；源码 = `pythonw main.py`，图标 `assets/cc.ico`）在桌面建 `CC输入法.lnk` |
 | 应用内自定义名称 / 图标 | 改 `config.json` 的 `shortcut` 段：`"shortcut": {"name": "CC翻译", "icon": "D:/icons/my.ico"}`，再点菜单 `创建桌面快捷方式` |
 | 命令行完全自定义 | `python create_shortcut.py [--name 名称] [--target green\|source\|installer\|<exe路径>] [--icon 图标.ico] [--dir 输出目录]`；**不带参数 = 默认**：桌面 `CC输入法.lnk` → `dist/CC输入法/CC输入法.exe` |
 | 安装版自定义 | 安装向导「快捷方式名称」一栏可改（桌面与开始菜单都用它）；静默：`CC输入法-安装版.exe --silent --dir D://CC输入法 --shortcut-name "CC翻译"`；卸载自动沿用安装时的名字（记录在安装目录 `.cc_install.json`），默认名 `CC输入法` 不变 |
 
 > 绿色软件：快捷方式只写 `.lnk` 文件（`pylnk3`），不写注册表。桌面原有的 `CC输入法.lnk`（指向绿色版 exe）就是默认值，不会被任何操作改写，除非你自己用上面的方式覆盖。
+>
+> 绿色版 / 安装版的快捷方式**不写 `IconLocation`**，图标直接取 `CC输入法.exe` 内嵌的新 logo：这样升级换图标后快捷方式跟着变，不会因为 Windows 图标缓存记住了 `_internal/assets/cc.ico` 这个旧路径而继续显示旧图。若升级后桌面仍显示旧图，在桌面按 `F5` 刷新，或注销 / 重启资源管理器即可（或重新执行一次 `python create_shortcut.py`）。
 
 ### 如何重新构建（一条命令）
 
@@ -130,12 +132,15 @@ C:\Python314\python.exe src\build_installer.py
 
 ### 1. 浮窗（默认热键 `F9`，单键）
 
-标题栏从左到右：`CC · 边写边译` → **可点击的语言方向徽标**（如 `简体中文 ⇄ English`，点击即交换源语言/目标语言）→ 🌐 **语言**（地球图标，点开是「源语言 ▸ / 目标语言 ▸」两个子菜单，各列 14 种语言，当前项带勾）→ 右侧 **钉住**（图钉图标）/ **收起**（向上箭头）/ 引擎下拉框 / **关闭**（✕ 图标）。所有功能按钮都用矢量图标、不占文字，鼠标悬停才显示名称提示（tooltip）。
+标题栏从左到右：`CC · 边写边译` → **可点击的语言方向徽标**（如 `简体中文 ⇄ English`，点击即交换源语言/目标语言）→ 🌐 **语言**（地球图标，点开是「源语言 ▸ / 目标语言 ▸」两个子菜单，各列 14 种语言，当前项带勾）→ 右侧 **钉住**（图钉图标）/ **收起**（向上箭头）/ 引擎下拉框 / **菜单**（☰ 三条横线图标）/ **关闭**（✕ 图标）。所有功能按钮都用矢量图标、不占文字，鼠标悬停才显示简短提示（tooltip：`选择语言` / `始终置顶` / `收起为标题栏` / `翻译引擎` / `菜单` / `关闭（Esc）`）。
+
+> **菜单入口**：除了屏幕右下角托盘图标和窗口右键，标题栏的 **☰** 按钮也能直接弹出与托盘共用的那份菜单（菜单右对齐按钮右缘弹出，超出屏幕时由 Qt 自动收回；浮窗收起成细条时该按钮仍在）。
 
 | 按键 | 作用 |
 | --- | --- |
 | `F9` | 显示 / 隐藏浮窗（显示时出现在鼠标附近，清空上一次内容） |
 | 点击标题栏 `简体中文 ⇄ English` | 交换源语言 ↔ 目标语言（`⇄` 是双向箭头，鼠标悬停有高亮、手型光标），写回 `config.json` 并立即按新方向重译 |
+| 点击标题栏 ☰（菜单图标） | 悬停提示「菜单」；在按钮下方弹出与托盘共用的菜单（常用操作 / 翻译引擎 ▸ / 翻译语言 ▸ / 界面语言 ▸ / 界面风格 ▸ / 快捷键设置… / 常规开关 / 帮助 / 退出） |
 | 点击标题栏 🌐（地球图标） | 悬停提示「翻译语言（选择源语言 / 目标语言）」；点开是「源语言 ▸」「目标语言 ▸」两个子菜单，各自列出全部 14 种语言（简体中文 / 繁體中文 / English / 日本語 / 韩语 / 马来语 / 菲律宾语 / 泰语 / 印尼语 / 越南语 / 法语 / 德语 / 西班牙语 / 葡萄牙语），当前项带勾；选到与另一侧相同的语言时两侧自动对调 |
 | 点击 ︿ / ﹀（收起 / 展开图标） | 悬停提示「收起为标题栏（不挡页面）」/「展开输入区」；点一下折叠成只剩标题栏的细条（高约 56px，不挡页面），再点还原 |
 | 点击 📌（图钉图标，可勾选） | 悬停提示「钉住（始终置顶）」；勾选 = 窗口**始终置顶**（钉在最前，图钉变蓝）；不勾选（默认）= 点到浏览器等窗口后 CC 自动退到后面，不挡页面；状态记入 `config.json` 的 `window.pinned` |
@@ -150,7 +155,8 @@ C:\Python314\python.exe src\build_installer.py
 
 - 浮窗**无边框、不占任务栏**；拖动顶部标题栏可以移动窗口。
 - **默认只有两行输入的紧凑高度**（宽 640、高约 146px），不再一上来就占一大块屏幕；输入文字变多（自动换行或 `Shift+Enter` 换行）时窗口自动增高，删减文字自动回落，最多显示 8 行（再多就在输入框内滚动）。输入区高度与窗口高度实时联动，右侧预览区等高。
-- **翻译方向可一键反向**：徽标默认 `简体中文 ⇄ English`；点一下变成 `English ⇄ 简体中文`（此时输入框占位文案变成 `Type English here — Chinese appears on the right…`，输入英文右侧出中文）；再点一下切回。14 种语言**任意两种互译**（14×13=182 个方向），语言显示名统一用中文表达（`简体中文` / `繁體中文` / `English` / `日本語` / `韩语` / `马来语` / `菲律宾语` / `泰语` / `印尼语` / `越南语` / `法语` / `德语` / `西班牙语` / `葡萄牙语`），方便在菜单里一眼选择。占位文案：`zh-CN → en` 为「在这里输入中文，右侧实时显示英文…」，`zh-CN → 其他` 为「在这里输入中文，右侧实时显示译文…」，`en → zh-CN` 为「在这里输入英文，右侧实时显示中文…」，其余方向为通用的「在这里输入文本，右侧实时显示译文…」。输入为空时点徽标只刷新徽标与状态「就绪」，不会发请求。
+- **首次启动按系统语言给默认翻译方向**（`config.json` 的 `direction_auto`，默认 `true`）：中文 Windows → `简体中文 → English`；其他语言系统且本机语言在 14 种支持语言内 → `本机语言 → English`（如法语系统 `Français → English`、日语系统 `日本語 → English`）；English 系统或不在支持列表内的语言 → `English → 简体中文`。Windows 下读 `GetUserDefaultUILanguage()` 的完整 LANGID 按主语言 ID 映射（`i18n.language_code_from_langid`），非 Windows 退回 `locale`（`i18n.language_code_from_locale`）。**用户一旦手动改过方向**（点徽标交换、地球图标选语言、菜单里选源/目标语言或交换），`direction_auto` 自动变为 `false` 并一直沿用用户的方向，不再被系统语言覆盖；想恢复跟随系统，在菜单「翻译语言 ▸ 自动选择方向（跟随系统）」重新勾选即可。旧版配置（没有 `direction_auto` 字段）自动迁移：文件里已经是非默认方向的视为手动保留，否则视为跟随系统。
+- **翻译方向可一键反向**：徽标默认 `简体中文 ⇄ English`；点一下变成 `English ⇄ 简体中文`（此时输入框占位文案变成 `Type English → Chinese on the right`，输入英文右侧出中文）；再点一下切回。14 种语言**任意两种互译**（14×13=182 个方向），语言显示名统一用中文表达（`简体中文` / `繁體中文` / `English` / `日本語` / `韩语` / `马来语` / `菲律宾语` / `泰语` / `印尼语` / `越南语` / `法语` / `德语` / `西班牙语` / `葡萄牙语`），方便在菜单里一眼选择。占位文案（精简到默认宽度与最小窗口宽度下都能完整显示）：`zh-CN → en` 为「输入中文，右侧显示英文…」（英文界面 `Type Chinese → English on the right`），`zh-CN → 其他` 为「输入中文，右侧显示译文…」（`Type Chinese → translation on right`），`en → zh-CN` 为「输入英文，右侧显示中文…」（`Type English → Chinese on the right`），其余方向为通用的「输入文本，右侧显示译文…」（`Type here → translation on the right`）；窗口被拖得更窄时 `_fit_placeholder_text()` 自动右侧省略（以 `…` 结尾），不会出现硬截断；底部状态栏超长文案同样省略并把完整内容放进悬停提示，提示栏放不下时自动隐藏。输入为空时点徽标只刷新徽标与状态「就绪」，不会发请求。
 - 标题栏右侧下拉框可切换引擎（自动 / 彩云小译 / MyMemory / Google / OpenAI 兼容，以及在 `custom_engines` 里配置的自定义引擎），切换后立刻用新引擎重译当前内容，并写回 `config.json`。
 - 中文输入法**组词过程中**按 Enter 不会误触发上屏（用 `inputMethodEvent` 记录的 preedit 文本判断组词态，不依赖 `QInputMethod.isVisible()`——Windows 上中文输入法常驻时它恒为 True）。
 - 状态栏右侧显示：`<实际命中的引擎> · <耗时>s`，失败时红色显示「翻译失败：<原因>」。
@@ -181,9 +187,9 @@ C:\Python314\python.exe src\build_installer.py
 - 默认 6 秒后自动关闭（`popup_timeout_ms` 可调）；再次按热键会先关掉旧弹窗。
 - 没取到选中文本时显示「未检测到选中的文本」，1.5 秒后自动关。
 
-### 3. 右键菜单（托盘右键 / 浮窗标题栏与空白处右键共用）
+### 3. 右键菜单（托盘右键 / 浮窗标题栏 ☰ 按钮 / 浮窗空白处右键共用）
 
-输入框和预览区保留 QTextEdit 默认的编辑右键菜单；在标题栏或窗口空白处右键弹出下面这份菜单。
+输入框和预览区保留 QTextEdit 默认的编辑右键菜单；在标题栏或窗口空白处右键、或点标题栏的 **☰** 菜单按钮，弹出下面这份菜单（三处是**同一个** `QMenu` 实例，状态实时同步）。
 
 | 菜单项 | 说明 |
 | --- | --- |
@@ -191,9 +197,9 @@ C:\Python314\python.exe src\build_installer.py
 | `划词翻译（F8）` | 立即执行一次划词翻译 |
 | `⇄ 交换源语言/目标语言` | 与点击浮窗语言徽标等价 |
 | `翻译引擎` ▸ | 互斥勾选：自动（智能回退）/ 彩云小译 / MyMemory / Google / OpenAI 兼容 / 已配置的自定义引擎 |
-| `翻译语言` ▸ | 「源语言 ▸」「目标语言 ▸」两个子菜单，各自互斥勾选 **14 种语言**（简体中文 / 繁體中文 / English / 日本語 / 韩语 / 马来语 / 菲律宾语 / 泰语 / 印尼语 / 越南语 / 法语 / 德语 / 西班牙语 / 葡萄牙语）；选到与另一侧相同的语言时两侧自动对调 |
+| `翻译语言` ▸ | 「源语言 ▸」「目标语言 ▸」两个子菜单，各自互斥勾选 **14 种语言**（简体中文 / 繁體中文 / English / 日本語 / 韩语 / 马来语 / 菲律宾语 / 泰语 / 印尼语 / 越南语 / 法语 / 德语 / 西班牙语 / 葡萄牙语）；选到与另一侧相同的语言时两侧自动对调。分隔线下方是可勾选的 `自动选择方向（跟随系统）`：勾选后立即按系统语言套用默认方向（`engines.auto_direction_pair()`），手动改方向会自动取消勾选 |
 | `界面语言` ▸ | 互斥勾选 `跟随系统` / `简体中文` / `English` |
-| `界面风格` ▸ | 互斥勾选 `系统默认` / `马卡龙色` / `莫兰迪色` / `赛博风` / `GTA6 风` / `像素风`，立即生效并写回 `config.json` 的 `ui.theme` |
+| `界面风格` ▸ | 互斥勾选 `Apple 风格`（默认）/ `跟随系统` / `马卡龙色` / `莫兰迪色` / `赛博风` / `GTA6 风` / `像素风`，立即生效并写回 `config.json` 的 `ui.theme`；`跟随系统` 在 Windows 浅色时用 Apple 浅色、深色时自动切换为 Apple 深色 |
 | `快捷键设置…` | 打开快捷键设置对话框：点击按键框后直接按下新组合键录制（单键仅 F1–F24，其余需搭配 Ctrl / Alt / Shift / Win），Esc 取消录制，「恢复默认」回到 F9 / F8；保存后立即重新注册全局热键，若被占用则**回滚并提示**（见下） |
 | `自动发送（上屏后按回车）` | 可勾选；关闭后 Enter 只上屏不发送回车 |
 | `开机自启动（启动文件夹快捷方式）` | 可勾选；在 `%APPDATA%\Microsoft\Windows\Start Menu\Programs\Startup\` 创建 / 删除 `CC输入法.lnk`（**不写注册表**；绿色版目标 = `CC输入法.exe`，源码运行目标 = `pythonw.exe "main.py"`） |
@@ -204,6 +210,8 @@ C:\Python314\python.exe src\build_installer.py
 | `退出` | 停止热键线程并退出 |
 
 菜单按功能分组并用分隔线隔开：常用操作 → 翻译与界面设置（子菜单）→ 快捷键设置 → 常规开关 → 帮助 → 退出。
+
+**毛玻璃菜单（`menu_glass.py` + `win_blur.py` + `themes.menu_qss`）**：主菜单与全部子菜单（翻译引擎 / 翻译语言 / 源语言 / 目标语言 / 界面语言 / 界面风格，以及浮窗地球图标的语言菜单、输入框与预览区的标准右键菜单）在创建后由 `menu_glass.install(menu, theme_getter)` 递归挂接：给每个 `QMenu` 设 `WA_TranslucentBackground` 并套上 `themes.menu_qss(风格)` 的半透明圆角样式（`rgba` 底色、1px 细描边、选中蓝底白字、分隔线、勾选项加粗）；每次弹出前（`aboutToShow`）按当时风格刷新样式表，并通过 `win_blur.enable_acrylic(int(menu.winId()), themes.glass_tint(风格))` 调用 `SetWindowCompositionAttribute(ACCENT_ENABLE_ACRYLICBLURBEHIND)` 开启 Windows 亚克力背景模糊（失败退回 `ACCENT_ENABLE_BLURBEHIND`；Win11 再请求系统圆角）。`win_blur.py` 为纯 ctypes、不依赖 Qt，可无头单测；离屏 / 非 Windows 下 `enable_acrylic` 返回 `False`，菜单仍保留半透明圆角样式。切换主题时 `menu_glass.refresh_style()` 递归刷新主菜单与浮窗语言菜单的样式表。`win_blur.py` 与 `themes.py` 不依赖 PySide6，可无头单测；`menu_glass.py` 负责 Qt 侧挂接。当前 Apple 风格菜单采用「极透 H」档：QSS 底色与亚克力着色全部透明（`rgba(..., 0)`，浅色 `248,248,250` / 深色 `30,30,32`），只保留纯亚克力模糊与 1px 描边，不叠加任何白色/深色蒙层；透明度档位实测对比图见 `输出/毛玻璃透明度对比/`。
 
 **快捷键设置对话框（`ui_hotkeys.py`）**：模态对话框，样式跟随当前界面风格（`themes.dialog_qss`）。两行分别为「边写边译浮窗」与「划词翻译」；点击按键框进入录制态（蓝框高亮 + 「请按下快捷键…」），按下组合键即写入，`Esc` 取消录制；裸字母 / 数字 / 空格等单键会被拒绝并提示需搭配修饰键（避免抢占正常打字），与另一项重复也会提示。保存时 `AppController.apply_hotkeys()` 先校验 → 写配置 → 用**无回退链**方式重新注册（保证保存的键 = 生效的键）；若 `RegisterHotKey` 失败则恢复旧配置、按启动时的回退链重新注册并返回错误文案，对话框保持打开并弹窗提示。
 
@@ -219,6 +227,7 @@ C:\Python314\python.exe src\build_installer.py
   "select_hotkey": "F8",
   "source_lang": "zh-CN",
   "target_lang": "en",
+  "direction_auto": true,
   "engine": "auto",
   "auto_send": true,
   "debounce_ms": 350,
@@ -227,7 +236,7 @@ C:\Python314\python.exe src\build_installer.py
   "custom_engines": [],
   "window": {"width": 640, "pinned": false},
   "shortcut": {"name": "CC输入法", "icon": ""},
-  "ui": {"lang": "auto", "theme": "system"}
+  "ui": {"lang": "auto", "theme": "apple"}
 }
 ```
 
@@ -237,6 +246,7 @@ C:\Python314\python.exe src\build_installer.py
 | `select_hotkey` | 划词翻译热键，默认 `F8`（单键）；可在菜单「快捷键设置…」里录制修改 |
 | `source_lang` | 浮窗的源语言，默认 `zh-CN`（与 `target_lang` 组成翻译方向，点徽标或菜单「⇄ 交换源语言/目标语言」可互换） |
 | `target_lang` | 浮窗的目标语言，默认 `en`；可选 `zh-CN` / `zh-TW` / `en` / `ja` / `ko` / `ms` / `fil` / `th` / `id` / `vi` / `fr` / `de` / `es` / `pt` |
+| `direction_auto` | 是否按系统语言自动选默认翻译方向，默认 `true`（首次启动生效；手动改过方向后自动写为 `false` 并保留用户方向）。旧版配置没有该字段时自动迁移：非默认方向视为 `false`，默认方向 / 未写方向视为 `true` |
 | `engine` | `auto` / `caiyun` / `mymemory` / `google` / `openai`，或 `custom_engines` 中自定义引擎的 `key` |
 | `auto_send` | Enter 上屏后是否自动发送回车 |
 | `debounce_ms` | 输入防抖毫秒数 |
@@ -247,9 +257,9 @@ C:\Python314\python.exe src\build_installer.py
 | `window.pinned` | 是否钉住（始终置顶），默认 `false`；对应标题栏图钉按钮 |
 | （高度不落盘） | 浮窗高度始终按输入行数自动决定：最少 2 行、最多 8 行，见 `ui_float.FloatWindow._fit_body` |
 | `shortcut.name` | 桌面快捷方式名称（不含 `.lnk`），默认 `CC输入法`；菜单「创建桌面快捷方式」按它命名 |
-| `shortcut.icon` | 快捷方式图标文件（`.ico` / `.exe`），空 = 用程序自带图标（`assets/cc.ico`） |
+| `shortcut.icon` | 快捷方式图标文件（`.ico` / `.exe`），空 = 用程序自带图标（绿色版 / 安装版 = exe 内嵌图标；源码运行 = `assets/cc.ico`） |
 | `ui.lang` | 界面语言：`auto`（默认，跟随系统：中文系统 → 简体中文，其余 → English）/ `zh` / `en`；也可在右键菜单「界面语言」里实时切换 |
-| `ui.theme` | 界面风格：`system`（默认，跟随系统深浅色）/ `macaron`（马卡龙）/ `morandi`（莫兰迪）/ `cyberpunk`（赛博朋克）/ `gta6`（GTA6）/ `pixel`（像素）；也可在右键菜单「界面风格」里实时切换 |
+| `ui.theme` | 界面风格：`apple`（默认，Apple 专业面板：浅灰底 `#F5F5F7` + 白色输入区 + 系统蓝 `#0071E3`）/ `system`（跟随系统深浅色：浅色 Apple 浅色、深色 Apple 深色 `#1C1C1E` + `#0A84FF`）/ `macaron`（马卡龙）/ `morandi`（莫兰迪）/ `cyberpunk`（赛博朋克）/ `gta6`（GTA6）/ `pixel`（像素）；也可在右键菜单「界面风格」里实时切换，未知值回退 `apple` |
 
 热键写法：修饰键 `Ctrl` / `Alt` / `Shift` / `Win`（顺序任意，用 `+` 连接），主键支持 `A~Z`、`0~9`、`F1~F24` 以及 `Space`、`Enter`、`Tab`、`Esc` 等。
 
@@ -364,6 +374,8 @@ _LANG_NAMES["en"]["nl"] = "Dutch"
 - 结果做 LRU 缓存（上限 200 条），命中时耗时记为 0.0s；浮窗在把任务丢进线程池**之前**先查缓存（`engines.cached_result()`），命中直接出译文，不占线程、不发请求。
 - 空文本直接返回，不发请求。
 - **彩云限流**：免费 token 短时限流（约 1 分钟），遇到 HTTP 403/429 会退避 0.6s 重试一次，仍失败则抛 `彩云小译：请求被限流，请稍后再试`，`auto` 模式会自动回退 MyMemory。
+- **失败冷却（避免反复等超时）**：某引擎在回退链中失败（异常或空结果）后进入 `ENGINE_COOLDOWN_SECONDS = 60` 秒冷却期，`_build_order()` 经 `_healthy_first()` 把冷却中的引擎排到候选链末尾，下一次 `auto` 请求直接先走健康引擎，不再每次都重新等它超时/重试；成功一次即解除冷却，`engines.reset_engine_health()` 可手动复位；用户显式指定某引擎时仍优先尝试它。
+- **长文本分块并发**：`BaseEngine._run_chunks()` 在文本被切成多块时用 `ThreadPoolExecutor` 并发翻译（默认最多 3 块并发，结果按原分块顺序拼接）；彩云因免费 token 限流保持 `max_chunk_workers = 1` 顺序逐块，MyMemory（450 字节/块）等长文本耗时约降一半。
 - 响应格式异常（非 JSON 对象/数组）统一抛 `EngineError("...响应格式异常")`，不会把 `KeyError`/`AttributeError` 漏到上层。
 
 ## 六、文件结构
@@ -376,14 +388,16 @@ src/
   hotkey.py         ctypes 全局热键消息循环线程（纯 Python）
   win_input.py      剪贴板 / SendInput / 前台窗口 / 光标位置（纯 Python）
   engines.py        翻译引擎层：内置引擎 + 自定义引擎 + 语言注册表(14 语言) + 回退 + 缓存 + 分句（纯 Python）
-  themes.py         界面风格：6 套主题调色板 + QSS 模板（带 lru_cache）+ 图标四态配色
-  ui_float.py       F9 浮窗（PySide6）：标题栏图标、语言徽标、动态最小宽度、底部提示自适应
+  themes.py         界面风格：7 套可选主题 + Apple 浅色/深色调色板 + QSS 模板（浮窗/弹窗/对话框/毛玻璃菜单，带 lru_cache）+ 图标四态配色 + 系统深浅色检测（纯 Python）
+  win_blur.py       Windows 亚克力毛玻璃 / 窗口圆角（ctypes，不依赖 Qt，可无头单测）
+  menu_glass.py     菜单毛玻璃接入：QMenu（含子菜单）透明属性 + aboutToShow 时刷新 QSS 并开启亚克力模糊
+  ui_float.py       F9 浮窗（PySide6）：标题栏图标（含 ☰ 菜单入口）、语言徽标、动态最小宽度、底部提示自适应
   ui_popup.py       划词弹窗（PySide6）
   ui_hotkeys.py     快捷键设置对话框（录制 / 校验 / 恢复默认，跟随主题）
   build_green.py    构建绿色版：PyInstaller onedir → ../dist/CC输入法/
   installer.py      绿色安装器（Tkinter 向导 + 静默模式，不写注册表）
   build_installer.py 构建安装版：PyInstaller onefile（内嵌绿色版 payload）→ ../dist/CC输入法-安装版.exe
-  assets/           产品图标：cc.ico / cc_256.png / cc_logo.png / cc_64.png / cc_32.png（专业版蓝色渐变双 C 图标）
+  assets/           产品图标：cc.ico / cc_256.png / cc_logo.png / cc_64.png / cc_32.png（深色圆角方 + 紫青渐变无限环双向箭头「CC」标）+ logo_source.png（1024×1024 原图）
   tests/            QA 测试（pytest）：核心/引擎/界面/国际化/主题/自定义引擎/快捷键
   requirements.txt  依赖
   config.json       运行时配置（首次运行生成）
@@ -391,7 +405,7 @@ src/
   create_shortcut.py  在桌面生成 CC输入法.lnk（源码运行方式用）
 ```
 
-Logo 矢量源文件在发布仓库的 `docs/images/`：`logo.svg`（浅色底）、`logo-dark.svg`（深色底，README 用 `<picture>` 自动切换）、`icon.svg`（应用图标）；位图由 `GitHub发布/make_logo.py`（Pillow 3× 超采样）生成并写入 `assets/`。
+Logo 源图为 `src/assets/logo_source.png`（1024×1024，深色背景 + 紫青渐变无限环双向箭头「CC」标）；`GitHub发布/make_logo.py` 读取源图套圆角蒙版（半径 232，四角透明），生成 `assets/` 下全部图标（`cc_logo.png` 1024 / `cc_256.png` / `cc_64.png` / `cc_32.png` / `cc.ico` 多尺寸 16–256），并同步写出发布仓库 `docs/images/` 的 `logo.png`、`logo.svg`、`logo-dark.svg`、`icon.svg`（SVG 内嵌 256px PNG，README 的 `<picture>` 自动切换可直接使用）。
 
 构建产物（在项目根，不在 `src/` 里）：
 
@@ -403,20 +417,20 @@ Logo 矢量源文件在发布仓库的 `docs/images/`：`logo.svg`（浅色底�
   输出/                     交付文档、验证记录与截图
 ```
 
-`config.py` / `hotkey.py` / `win_input.py` / `engines.py` / `autostart.py` **不依赖 PySide6**，可以在无头环境下直接单测；`create_shortcut.py` / `installer.py` / `build_green.py` / `build_installer.py` 同样不依赖 PySide6（安装器只用标准库 + pylnk3）。
+`config.py` / `hotkey.py` / `win_input.py` / `engines.py` / `autostart.py` / `themes.py` / `win_blur.py` **不依赖 PySide6**，可以在无头环境下直接单测；`create_shortcut.py` / `installer.py` / `build_green.py` / `build_installer.py` 同样不依赖 PySide6（安装器只用标准库 + pylnk3）。
 
 图标加载顺序：`sys._MEIPASS/assets/cc.ico`（打包后即 `_internal/assets/cc.ico`）→ exe 同目录 `assets/cc.ico` → 源码目录 `assets/cc.ico` → `cc_256.png` → 现场用 QPainter 画一个蓝底白字「CC」的圆角图标（任何一步都不会让程序起不来）。
 
 ## 七、资源占用与性能设计
 
-- **一个线程池**：浮窗翻译与划词翻译共用 `QThreadPool.globalInstance()`，`configure_pool(1)` 把并发限制为 1，不再每次请求新建线程；排队中的过期任务（`generation` 已变）在真正发请求前直接跳过。
+- **一个线程池**：浮窗翻译与划词翻译共用 `QThreadPool.globalInstance()`，`configure_pool(2)` 把并发限制为 2，不再每次请求新建线程；正在收尾的过期慢请求不会阻塞下一次输入的新请求，排队中的过期任务（`generation` 已变）在真正发请求前直接跳过。
 - **隐藏即停**：浮窗隐藏 / Esc / 上屏后立即停掉防抖 `QTimer`、`generation + 1` 作废在途结果，并清空输入框与预览文本；划词弹窗隐藏时停掉自动关闭定时器并清空原文/译文引用。
 - **无常驻轮询**：全程序没有周期性定时器，空闲时 CPU 增量≈0。
 - **防重入**：划词流程用 `_select_busy` 防止上一次取词翻译未结束时重复触发。
 - **只查一次缓存**：命中缓存不进线程池。
 - **轻量导入**：只 import 用到的 Qt 符号；`config / hotkey / win_input / engines / autostart` 纯 Python 模块不依赖 PySide6。
-- **单份常量**：引擎显示名统一来自 `engines.ENGINE_LABELS`，语言注册表来自 `engines.LANGUAGES`（显示名来自 `i18n._LANG_NAMES`），主题调色板来自 `themes.THEMES`，HTTP 调用/超时/异常包装统一走 `engines._http_json()`，剪贴板重试参数统一为 `win_input._CLIPBOARD_RETRIES / _CLIPBOARD_RETRY_DELAY`。
-- **缓存重绘**：工具栏矢量图标 `_icon_for(kind, colors)` 带 `lru_cache(maxsize=64)`，主题 QSS `themes.float_qss/popup_qss` 带 `lru_cache`（切换主题只换样式表与 4 个按钮图标，不重建窗口）；状态栏文案/错误态未变不重复重绘，译文未变不重复 `setPlainText`。
+- **单份常量**：引擎显示名统一来自 `engines.ENGINE_LABELS`，语言注册表来自 `engines.LANGUAGES`（显示名来自 `i18n._LANG_NAMES`），主题调色板来自 `themes.THEMES`（Apple 深色在 `themes._EXTRA_PALETTES["apple_dark"]`，`system` 由 `themes.resolve()` 按系统深浅色解析），HTTP 调用/超时/异常包装统一走 `engines._http_json()`，剪贴板重试参数统一为 `win_input._CLIPBOARD_RETRIES / _CLIPBOARD_RETRY_DELAY`。
+- **缓存重绘**：工具栏矢量图标 `_icon_for(kind, colors)` 带 `lru_cache(maxsize=64)`，主题 QSS `themes.float_qss/popup_qss/dialog_qss/menu_qss` 按解析后的调色板名带 `lru_cache`（切换主题只换样式表与 5 个按钮图标（globe / pin / chevron / menu / close），不重建窗口；菜单样式在下次弹出时刷新）；状态栏文案/错误态未变不重复重绘，译文未变不重复 `setPlainText`。
 - 托盘图标、菜单只在启动时构建一次；所有路径基于 `__file__`。
 
 实测（本机 Windows 11 / Python 3.13，`pythonw.exe main.py` 后台运行）：
@@ -439,6 +453,6 @@ Logo 矢量源文件在发布仓库的 `docs/images/`：`logo.svg`（浅色底�
 5. 彩云/MyMemory 为公共免费端点，可能限流或变更：彩云免费 token 短时限流（约 1 分钟），此时 `auto` 模式会自动回退 MyMemory；MyMemory 对短句质量不稳定。**除 `zh-CN/en/ja/ko` 之外的 10 种语言（含 `zh-TW`、泰语、印尼语、越南语、法语、德语、西班牙语、葡萄牙语、马来语、菲律宾语）只有 MyMemory 等免费源或自定义引擎支持（彩云不支持），其中部分语言对的免费记忆库质量不稳定，个别句子会错译**。需要稳定质量请配置 OpenAI 兼容接口或自定义引擎（LibreTranslate / DeepL）。
 6. 极少数情况下剪贴板被其他程序长时间占用，会导致本次粘贴失败（不影响程序运行）。
 7. 「开机自启动」是在当前用户的「启动」文件夹里创建 / 删除 `CC输入法.lnk` 快捷方式（**不写注册表**，不需要管理员权限）；若启动文件夹不可写会弹窗提示并自动取消勾选。
-8. 桌面快捷方式 `CC输入法.lnk` 里写的是**生成时那台机器**的 `pythonw.exe` 绝对路径与代码目录绝对路径：换机器或换了 Python 版本后，请重新执行一次 `python create_shortcut.py`（需 `pip install pylnk3`）。绿色版 / 安装版没有这个问题——它们的快捷方式指向安装目录里的 `CC输入法.exe`。
+8. 桌面快捷方式 `CC输入法.lnk` 里写的是**生成时那台机器**的 `pythonw.exe` 绝对路径与代码目录绝对路径：换机器或换了 Python 版本后，请重新执行一次 `python create_shortcut.py`（需 `pip install pylnk3`）。绿色版 / 安装版没有这个问题——它们的快捷方式指向安装目录里的 `CC输入法.exe`，图标也取 exe 内嵌图标。升级换 logo 后若桌面快捷方式仍显示旧图标，是 Windows 图标缓存未刷新——桌面按 `F5` 刷新或注销一次即可（快捷方式本身已指向新 exe）。
 9. 全局热键的单键仅允许 `F1`–`F24`；字母、数字、空格等普通按键必须搭配 `Ctrl` / `Alt` / `Shift` / `Win`（快捷键设置对话框会直接拦截，避免抢占正常打字）。启动时若配置的热键被占用会按候选链自动顺延（浮窗 `F9 → F10 → F6 → Ctrl+Alt+F9`，划词 `F8 → F7 → F4 → Ctrl+Alt+T`）；在快捷键设置里保存的新键被占用时会回滚并提示，不会静默换键。
 10. 绿色版目录 124.45 MB（PySide6 运行时占绝大部分：Qt6Core/Gui/Widgets、`opengl32sw.dll` 20.6 MB、Qt 翻译 7 MB 等）；为稳妥起见没有删 `opengl32sw.dll` 与 Qt 自带翻译，如需极致瘦身可手工删掉 `_internal/PySide6/opengl32sw.dll`（仅影响无显卡驱动的虚拟机回退渲染）。

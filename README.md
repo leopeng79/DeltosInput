@@ -9,7 +9,7 @@
 
 **Type in one language. See another instantly. Press Enter to paste it.**
 
-A lightweight, portable Windows input companion that shows a live translation beside what you type — and translates any selected text with a single hotkey. 14 languages, any-to-any direction, six interface styles, pluggable translation engines.
+A lightweight, portable Windows input companion that shows a live translation beside what you type — and translates any selected text with a single hotkey. 14 languages, any-to-any direction, seven interface styles (Apple-style panel by default), frosted-glass menus, pluggable translation engines.
 
 [简体中文](README.zh-CN.md) · [Features](#features) · [Quick start](#quick-start) · [Usage](#usage) · [Engines](#translation-engines) · [Custom engines](#custom-engines) · [Configuration](#configuration) · [Build from source](#build-from-source) · [Changelog](CHANGELOG.md)
 
@@ -46,10 +46,12 @@ switch back. CC Input keeps the translation **next to your cursor**:
 | **Selection translation** | Select text in any app and press `F8`; a popup appears near the cursor and auto-closes. |
 | **14 languages, any direction** | 简体中文, 繁體中文, English, 日本語, 한국어, Bahasa Melayu, Filipino, ไทย, Bahasa Indonesia, Tiếng Việt, Français, Deutsch, Español, Português — pick any source and target (182 directions). |
 | **Multi-engine fallback** | Caiyun → MyMemory → Google automatically; optional OpenAI-compatible engine; add your own engines (LibreTranslate, DeepL, Ollama, any HTTP API). |
-| **Six interface styles** | System default, Macaron, Morandi, Cyberpunk, GTA6 sunset, Pixel — switch live from the tray menu. |
+| **Seven interface styles** | **Apple Style** by default (light-gray professional panel, white fields, system-blue accent), plus Follow System (light/dark), Macaron, Morandi, Cyberpunk, GTA6 sunset and Pixel — switch live from the tray menu. |
+| **Frosted-glass menus** | The main menu and every submenu (engine, languages, interface language, interface style, …) use Windows acrylic blur with a translucent rounded panel and crisp, readable text. |
 | **Bilingual UI** | 简体中文 / English, follows the system language, switchable live from the tray menu. |
+| **System-aware default direction** | First launch picks the translation direction from your Windows language: Chinese → 简体中文 → English; Français → French → English; English → English → 简体中文. Pick a direction yourself once and it is remembered. |
 | **Unobtrusive window** | Auto height (2–8 lines), collapse to title bar, pin on top (off by default), drag borders/corners to resize. |
-| **Icon-only title bar** | Globe (choose languages), pin (always on top), collapse/expand, close — concise hover tooltips; the engine drop-down has one too. |
+| **Icon-only title bar** | Globe (choose languages), pin (always on top), collapse/expand, menu (☰), close — concise hover tooltips; the engine drop-down has one too. The ☰ button opens the same menu as the tray icon. |
 | **Editable hotkeys** | Menu → **Hotkey Settings…**: click a key box and press the new combination to record it, with validation, one-click reset and instant apply; rolls back with a message if the key is already taken. |
 | **Customizable shortcut** | Create a desktop shortcut from the menu; customize its name and icon. |
 | **Portable & private** | No registry entries; config stays in a local JSON file. |
@@ -75,8 +77,8 @@ Grab the latest release from the [Releases](https://github.com/leopeng79/cc-inpu
 
 | Package | Description |
 | --- | --- |
-| `CC-Input-v0.3.0-win64-portable.zip` | Portable folder — unzip anywhere and run `CC输入法.exe`. Nothing else to install. |
-| `CC-Input-Setup-v0.3.0.exe` | Single-file installer wizard (still portable: no registry entries). Supports silent install / uninstall. |
+| `CC-Input-v0.3.1-win64-portable.zip` | Portable folder — unzip anywhere and run `CC输入法.exe`. Nothing else to install. |
+| `CC-Input-Setup-v0.3.1.exe` | Single-file installer wizard (still portable: no registry entries). Supports silent install / uninstall. |
 
 > Windows 10 / 11 (64-bit). Translation requires an internet connection.
 
@@ -106,14 +108,18 @@ Requires Python 3.13+ with PySide6 (Qt 6), `requests`, `pywin32` and `pylnk3` (s
 
 - Click the language badge (e.g. **`Chinese (Simplified) ⇄ English`**) to swap the translation direction.
 - Click the **globe** icon in the title bar to pick the **source** and **target** language from 14 languages (any-to-any, 182 directions).
+- Click the **☰ menu** icon in the title bar (between the engine drop-down and ✕) to open the full
+  menu right from the window — no need to reach for the tray icon. It stays available when the
+  window is collapsed.
 - **Pin** keeps the window always on top; unpinned (default), it steps behind your browser when
   you click away. **Collapse** shrinks it to the title bar. Drag any border or corner to resize.
 - The window grows as you type more lines and shrinks back when you delete (2–8 lines visible).
 
-**Tray menu** (right-click the tray icon, grouped by function): open window, translate selection,
-swap languages ｜ translation engine, translation language (source / target), **interface language**,
-**interface style** ｜ **Hotkey Settings…** ｜ auto-send, launch at startup, create desktop shortcut ｜
-help, open `config.json`, about ｜ quit.
+**Tray menu** (right-click the tray icon, or click the ☰ button in the floating window; grouped by
+function): open window, translate selection, swap languages ｜ translation engine, translation
+language (source / target, plus **Auto direction (follow system)**), **interface language**,
+**interface style** ｜ **Hotkey Settings…** ｜ auto-send, launch at startup, create desktop
+shortcut ｜ help, open `config.json`, about ｜ quit.
 
 **Hotkey Settings**: choose **Hotkey Settings…** from the menu, click the key box for the floating
 window or for selection translation and press the new combination (single keys are limited to
@@ -139,6 +145,12 @@ styled with the active interface theme.
 `engine: "auto"` tries the engines in the order above and silently moves to the next one when an
 engine fails or does not support the chosen language pair (for example Caiyun only handles
 Chinese / English / Japanese / Korean, so Thai or French goes straight to MyMemory).
+
+Speed details: a failed engine is **cooled down for 60 seconds** and moved behind healthy engines,
+so `auto` mode does not wait for the same timeout on every keystroke; long texts are split into
+chunks and translated **in parallel** (up to 3 at a time, order preserved; Caiyun stays sequential
+to respect its free-token rate limit); repeated phrases are served from an in-memory LRU cache
+(200 entries) without touching the network.
 
 ## Custom engines
 
@@ -215,6 +227,7 @@ with defaults on first run:
   "select_hotkey": "F8",
   "source_lang": "zh-CN",
   "target_lang": "en",
+  "direction_auto": true,
   "engine": "auto",
   "auto_send": true,
   "debounce_ms": 350,
@@ -222,7 +235,7 @@ with defaults on first run:
   "openai": { "base_url": "", "api_key": "", "model": "" },
   "window": { "width": 640, "pinned": false },
   "shortcut": { "name": "CC输入法", "icon": "" },
-  "ui": { "lang": "auto", "theme": "system" },
+  "ui": { "lang": "auto", "theme": "apple" },
   "custom_engines": []
 }
 ```
@@ -231,6 +244,7 @@ with defaults on first run:
 | --- | --- |
 | `float_hotkey` / `select_hotkey` | Global hotkeys for the floating window / selection translation. Default `F9` / `F8`; combos such as `Ctrl+Alt+F9` are supported. Editable from **Hotkey Settings…** in the menu. |
 | `source_lang` / `target_lang` | Translation direction: `zh-CN`, `zh-TW`, `en`, `ja`, `ko`, `ms`, `fil`, `th`, `id`, `vi`, `fr`, `de`, `es`, `pt` (any two different languages). |
+| `direction_auto` | `true` (default): first launch picks the direction from your Windows display language. Set to `false` automatically once you choose a direction yourself; re-enable from the menu under Translation Language → Auto direction. |
 | `engine` | `auto` / `caiyun` / `mymemory` / `google` / `openai` / any `custom_engines` key. |
 | `auto_send` | Send Enter after pasting the translation. |
 | `debounce_ms` | Pause before translating while typing. |
@@ -239,19 +253,22 @@ with defaults on first run:
 | `window.width` / `window.pinned` | Last window width and whether the window is pinned on top. |
 | `shortcut.name` / `shortcut.icon` | Name (without `.lnk`) and icon file for the desktop shortcut created from the menu. |
 | `ui.lang` | Interface language: `auto` (follow system) / `zh` / `en`. |
-| `ui.theme` | Interface style: `system` (default) / `macaron` / `morandi` / `cyberpunk` / `gta6` / `pixel`. |
+| `ui.theme` | Interface style: `apple` (default, Apple professional panel) / `system` (follow OS light/dark) / `macaron` / `morandi` / `cyberpunk` / `gta6` / `pixel`. |
 | `custom_engines` | List of user-defined engines (see [Custom engines](#custom-engines)). |
 
 ## Interface styles
 
-Pick a style from the tray menu → **Interface Style**, or set `ui.theme` in `config.json`. The
-choice applies instantly to both the floating window and the selection popup and is remembered.
+Pick a style from the tray menu (or the ☰ menu on the floating window) → **Interface Style**, or
+set `ui.theme` in `config.json`. The choice applies instantly to the floating window and the
+selection popup and is remembered. All menus and submenus use frosted glass and follow the selected
+style (light or dark acrylic).
 
-![Six interface styles: system, macaron, morandi, cyberpunk, GTA6, pixel](docs/images/themes.png)
+![Seven interface styles: Apple, Follow System, Macaron, Morandi, Cyberpunk, GTA6, Pixel](docs/images/themes.png)
 
 | Style | Look |
 | --- | --- |
-| `system` | Clean light card (default) — blue accent, soft gray borders. |
+| `apple` | **Apple Style (default)** — light-gray professional panel `#F5F5F7`, white input fields, system-blue `#0071E3` accent, 12 px radius, Segoe UI. |
+| `system` | **Follow System** — Apple Style when Windows is light; switches to the Apple dark panel (`#1C1C1E` + `#0A84FF`) when Windows is dark, and follows live changes. |
 | `macaron` | Cream-pink card, raspberry accent, generous 16 px radius. |
 | `morandi` | Warm greige card, sage accent, muted and calm. |
 | `cyberpunk` | Deep-space navy, neon-cyan border, hot-pink badge. |
@@ -307,6 +324,9 @@ cc-input/
 │  ├─ main.py               entry point: tray, menu, hotkeys, controller
 │  ├─ ui_float.py           floating window (custom-painted icons, auto height, resize)
 │  ├─ ui_popup.py           selection translation popup
+│  ├─ themes.py             seven interface styles, Apple light/dark palettes, QSS templates
+│  ├─ menu_glass.py         frosted-glass menu hook (translucent QSS + Windows acrylic blur)
+│  ├─ win_blur.py           Win32 acrylic blur / rounded corners via ctypes (Qt-free)
 │  ├─ engines.py            translation engines, language registry, fallback & cache
 │  ├─ i18n.py               zh / en string table and language resolution
 │  ├─ config.py             default config and JSON persistence

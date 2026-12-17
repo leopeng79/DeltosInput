@@ -299,7 +299,12 @@ def test_menu_layout_groups_and_submenus(qapp, gui_cfg, monkeypatch):
         by_text = {a.text(): a for a in top if a.text()}
         assert by_text["翻译引擎"].menu() is not None
         lang_menu = by_text["翻译语言"].menu()
-        assert [a.text() for a in lang_menu.actions()] == ["源语言", "目标语言"]
+        assert [a.text() for a in lang_menu.actions()] == [
+            "源语言",
+            "目标语言",
+            "",
+            "自动选择方向（跟随系统）",
+        ]
         assert len(by_text["界面语言"].menu().actions()) == 3
         assert len(by_text["界面风格"].menu().actions()) == len(themes.THEME_ORDER)
     finally:
@@ -317,21 +322,20 @@ def test_footer_hint_hides_when_narrow_and_returns_when_wide(qapp, gui_cfg):
     cfg["source_lang"] = "zh-CN"
     cfg["target_lang"] = "en"
     window = ui_float.FloatWindow(cfg)
-    window.setMinimumWidth(200)
     window.show()
     window.resize(1600, window.height())
     qapp.processEvents()
     assert window._hint_label.isVisible()
 
-    window.resize(240, window.height())
+    # 缩到最小宽度后状态文字变长（例如翻译失败的错误信息）：空间不足，提示自动隐藏
+    window.resize(window.minimumWidth(), window.height())
     qapp.processEvents()
-    window._update_hint_visibility()
+    window._set_status("翻译失败：网络连接超时，请检查网络后重试。" * 2, error=True)
     qapp.processEvents()
     assert not window._hint_label.isVisible()
 
-    window.resize(1600, window.height())
-    qapp.processEvents()
-    window._update_hint_visibility()
+    # 状态恢复简短后，提示重新出现
+    window._set_status("就绪")
     qapp.processEvents()
     assert window._hint_label.isVisible()
     window.close()

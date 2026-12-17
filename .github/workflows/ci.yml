@@ -31,9 +31,12 @@ jobs:
           python -m pip install -r requirements.txt
           python -m pip install pytest pyflakes
 
+      # 注意：Windows runner 的默认 shell 是 PowerShell，不会替原生命令展开 *.py 通配符，
+      # 直接写 `pyflakes *.py` 会把字面量传给 pyflakes 报 "Invalid argument"。
+      # 用目录参数让 pyflakes 自己递归扫描（跨 shell 通用）。
       - name: Lint (pyflakes)
         working-directory: src
-        run: python -m pyflakes *.py tests/*.py
+        run: python -m pyflakes .
 
       - name: Run tests (offscreen Qt, network tests skipped)
         working-directory: src

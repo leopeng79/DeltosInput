@@ -24,9 +24,6 @@ import i18n
 
 #: 快捷方式文件名（不含扩展名），同时也是快捷方式显示名
 VALUE_NAME = "CC输入法"
-#: 快捷方式描述
-SHORTCUT_DESC = "CC 输入法 - 边写边译 / 划词翻译"
-
 #: CSIDL_STARTUP：当前用户的「启动」文件夹
 _CSIDL_STARTUP = 0x7
 

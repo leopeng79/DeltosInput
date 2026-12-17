@@ -465,7 +465,6 @@ def test_autostart_no_registry():
 
 def test_autostart_value_name(fake_startup):
     assert autostart.VALUE_NAME == "CC输入法"
-    assert autostart.SHORTCUT_DESC
     assert autostart.shortcut_path() == str(fake_startup / "CC输入法.lnk")
 
 
@@ -579,6 +578,40 @@ def test_shortcut_app_spec_source_mode():
     assert "main.py" in spec["arguments"]
     assert pathlib.Path(spec["work_dir"]) == CODE_DIR
     assert spec["icon_file"].endswith("cc.ico")
+
+
+def test_shortcut_app_spec_frozen_uses_exe_embedded_icon(tmp_path, monkeypatch):
+    """绿色版（frozen）：快捷方式图标留空 = 用 exe 自带内嵌图标，不再指向 _internal/assets/cc.ico。"""
+    import shortcut
+
+    exe_dir = tmp_path / "CC输入法"
+    (exe_dir / "_internal" / "assets").mkdir(parents=True)
+    exe = exe_dir / "CC输入法.exe"
+    exe.write_bytes(b"MZ")
+    (exe_dir / "_internal" / "assets" / "cc.ico").write_bytes(b"\x00\x00\x01\x00")
+
+    monkeypatch.setattr(shortcut.sys, "frozen", True, raising=False)
+    monkeypatch.setattr(shortcut.sys, "executable", str(exe))
+    spec = shortcut.app_shortcut_spec()
+    assert pathlib.Path(spec["target"]) == exe
+    assert spec["arguments"] == ""
+    assert pathlib.Path(spec["work_dir"]) == exe_dir
+    assert spec["icon_file"] == ""
+
+    # 生成的 .lnk 不应写入独立图标路径（否则图标被 Windows 缓存在那个 .ico 上，换 logo 后仍是旧图）
+    lnk = shortcut.create_desktop_lnk(
+        name="CC输入法",
+        target=spec["target"],
+        arguments=spec["arguments"],
+        work_dir=spec["work_dir"],
+        icon_file=spec["icon_file"],
+        directory=str(tmp_path / "out"),
+    )
+    import pylnk3
+
+    parsed = pylnk3.parse(lnk)
+    assert (parsed.icon or "") == ""
+    assert parsed.work_dir == str(exe_dir)
 
 
 def test_create_desktop_shortcut_script_defaults_to_green_exe(tmp_path):

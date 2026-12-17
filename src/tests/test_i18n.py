@@ -73,7 +73,7 @@ def test_i18n_resolve_explicit_env_and_auto(monkeypatch):
 
 
 def test_config_default_ui_language_is_auto():
-    assert config.DEFAULT_CONFIG["ui"] == {"lang": "auto", "theme": "system"}
+    assert config.DEFAULT_CONFIG["ui"] == {"lang": "auto", "theme": "apple"}
     with open(config.CONFIG_PATH, "r", encoding="utf-8") as fp:
         on_disk = json.load(fp)
     assert on_disk["ui"].get("lang") == "auto"
@@ -146,8 +146,9 @@ def test_float_window_builds_in_english(qapp, gui_cfg):
     assert window._title_label.text() == "CC · Write & Translate"
     assert window._status.text() == "Ready"
     assert window._hint_label.text().startswith("Enter paste & send")
-    assert window._input_edit.placeholderText().startswith("Type Chinese here")
-    assert window._preview.placeholderText() == "Translation appears here in real time"
+    assert window._input_edit.placeholderText().startswith("Type Chinese")
+    assert window._preview_placeholder_full == "Translation appears here in real time"
+    assert window._preview.placeholderText().startswith("Translation appears here")
     assert window._lang_badge.toolTip() == "Swap source / target language"
     assert window._lang_btn.toolTip() == "Choose languages"
     assert window._pin_btn.toolTip() == "Always on top"
@@ -167,7 +168,7 @@ def test_float_window_builds_in_english(qapp, gui_cfg):
     # 切到 en 后的英文就绪提示随方向变化
     window.set_language_pair("en", "zh-CN")
     qapp.processEvents()
-    assert window._input_edit.placeholderText().startswith("Type English here")
+    assert window._input_edit.placeholderText().startswith("Type English")
     assert window._lang_badge.text() == "English ⇄ Chinese (Simplified)"
 
     window.hide()
@@ -214,9 +215,9 @@ def test_controller_switches_ui_language_live_and_persists(qapp, gui_cfg):
         with open(config.CONFIG_PATH, "r", encoding="utf-8") as fp:
             saved = json.load(fp)
         assert saved["ui"]["lang"] == "en"
-        assert saved["ui"]["theme"] == "system"
+        assert saved["ui"]["theme"] == "apple"
         # DEFAULT_CONFIG 不被污染
-        assert config.DEFAULT_CONFIG["ui"] == {"lang": "auto", "theme": "system"}
+        assert config.DEFAULT_CONFIG["ui"] == {"lang": "auto", "theme": "apple"}
 
         # 切回中文
         controller.apply_ui_language("zh")
@@ -233,7 +234,7 @@ def test_controller_switches_ui_language_live_and_persists(qapp, gui_cfg):
         qapp.processEvents()
         with open(config.CONFIG_PATH, "r", encoding="utf-8") as fp:
             saved = json.load(fp)["ui"]
-            assert saved["lang"] == "auto" and saved["theme"] == "system"
+            assert saved["lang"] == "auto" and saved["theme"] == "apple"
     finally:
         controller.shutdown()
         controller.float_window.deleteLater()
