@@ -536,6 +536,14 @@ QTextEdit#inputEdit:focus { border: 1px solid %(field_focus)s; }
 QTextBrowser#preview { selection-background-color: %(accent)s; selection-color: %(primary_text)s; }
 QLabel#statusLabel { color: %(muted)s; font-size: 12px; }
 QLabel#hintLabel { color: %(hint)s; font-size: 11px; }
+QLabel#voiceCountdown {
+    background: %(error)s;
+    color: #FFFFFF;
+    border-radius: %(inner)spx;
+    padding: 2px 6px;
+    font-size: 12px;
+    font-weight: 600;
+}
 QScrollBar:vertical {
     background: transparent;
     width: 10px;
@@ -570,6 +578,7 @@ QSplitter::handle { background: transparent; }
             "btn_hover": p["btn_hover"],
             "btn_press": p["btn_press"],
             "btn_checked": p["btn_checked"],
+            "error": p["error"],
             "field_text": p["field_text"],
             "field_bg": p["field_bg"],
             "field_border": p["field_border"],
@@ -781,6 +790,39 @@ QLineEdit#historySearch {
     font-size: 13px;
 }
 QLineEdit#historySearch:focus { border-color: %(accent)s; }
+QLineEdit#engineInput, QPlainTextEdit#engineInput, QComboBox#engineCombo {
+    color: %(field_text)s;
+    background: %(field_bg)s;
+    border: 1px solid %(field_border)s;
+    border-radius: %(radius)spx;
+    padding: 5px 8px;
+    font-size: 13px;
+}
+QLineEdit#engineInput:focus, QPlainTextEdit#engineInput:focus, QComboBox#engineCombo:focus {
+    border-color: %(accent)s;
+}
+QListWidget#engineList {
+    color: %(text)s;
+    background: %(field_bg)s;
+    border: 1px solid %(border)s;
+    border-radius: %(radius)spx;
+    padding: 4px;
+    font-size: 13px;
+    outline: 0;
+}
+QListWidget#engineList::item {
+    padding: 6px 8px;
+    border-radius: %(radius)spx;
+    border-bottom: 1px solid %(border)s;
+}
+QListWidget#engineList::item:hover {
+    background: %(badge_bg)s;
+    color: %(badge_text)s;
+}
+QListWidget#engineList::item:selected {
+    background: %(badge_bg)s;
+    color: %(badge_text)s;
+}
 QLabel#historyCount, QLabel#historyEmpty {
     color: %(muted)s;
     font-size: 12px;

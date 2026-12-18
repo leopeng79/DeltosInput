@@ -1,18 +1,18 @@
 # -*- coding: utf-8 -*-
-"""CC 输入法 绿色安装器（Tkinter 向导，**不写注册表**）。
+"""DeltosInput 绿色安装器（Tkinter 向导，**不写注册表**）。
 
 它把自己内嵌的「绿色版」文件解压到用户选定目录，然后：
-- 在桌面、开始菜单各建一个 ``CC输入法.lnk`` 快捷方式（pylnk3；失败时回退 PowerShell）；
+- 在桌面、开始菜单各建一个 ``DeltosInput.lnk`` 快捷方式（pylnk3；失败时回退 PowerShell）；
 - 在安装目录写一份 ``卸载.bat``（删快捷方式 + 删安装目录）；
 - 可选「安装完成后立即启动」。
 
 全过程不写注册表、不装 Python、不装依赖、不请求管理员权限（默认装到
-``%LOCALAPPDATA%\\Programs\\CC输入法``，当前用户可写）。
+``%LOCALAPPDATA%\\Programs\\DeltosInput``，当前用户可写）。
 
 命令行（静默）用法::
 
-    CC输入法-安装版.exe --silent --dir D:\\CC输入法 [--shortcut-name CC翻译] [--no-shortcuts] [--no-launch]
-    CC输入法-安装版.exe --silent --uninstall [--dir D:\\CC输入法]
+    DeltosInput-安装版.exe --silent --dir D:\\DeltosInput [--shortcut-name CC翻译] [--no-shortcuts] [--no-launch]
+    DeltosInput-安装版.exe --silent --uninstall [--dir D:\\DeltosInput]
 
 直接双击（不带参数）则打开图形向导。
 """
@@ -34,10 +34,10 @@ import i18n
 # ---------------------------------------------------------------------------
 # 常量
 # ---------------------------------------------------------------------------
-APP_NAME = "CC输入法"
-APP_EXE = "CC输入法.exe"
+APP_NAME = "DeltosInput"
+APP_EXE = "DeltosInput.exe"
 #: 桌面 / 开始菜单里的默认快捷方式文件名（可用 --shortcut-name 自定义）
-LNK_NAME = "CC输入法.lnk"
+LNK_NAME = "DeltosInput.lnk"
 
 #: 安装目录里的安装信息文件（记录自定义快捷方式名，卸载时据此查找）
 INSTALL_INFO = ".cc_install.json"
@@ -52,12 +52,12 @@ ProgressFn = Callable[[str, float], None]
 UNINSTALL_BAT_TEMPLATE = """@echo off
 chcp 65001 >nul
 setlocal
-title CC 输入法 卸载
+title DeltosInput 卸载
 set "APPDIR=%~dp0"
 if "%APPDIR:~-1%"=="\\" set "APPDIR=%APPDIR:~0,-1%"
-echo 正在卸载 CC 输入法 ...
-rem 1) 结束正在运行的 CC 输入法
-taskkill /f /im "CC输入法.exe" >nul 2>nul
+echo 正在卸载 DeltosInput ...
+rem 1) 结束正在运行的 DeltosInput
+taskkill /f /im "DeltosInput.exe" >nul 2>nul
 rem 2) 只删除「目标指向本安装目录」的快捷方式（桌面 / 开始菜单 / 启动文件夹），不写注册表
 powershell -NoProfile -NonInteractive -Command "$ErrorActionPreference='SilentlyContinue'; $ws=New-Object -ComObject WScript.Shell; $prefix='%APPDIR%'.ToLower(); foreach ($p in @('%USERPROFILE%\\Desktop\\__LNK__','%APPDATA%\\Microsoft\\Windows\\Start Menu\\Programs\\__LNK__','%APPDATA%\\Microsoft\\Windows\\Start Menu\\Programs\\Startup\\__LNK__')) { if (Test-Path -LiteralPath $p) { $t=$ws.CreateShortcut($p).TargetPath; if ($t -and $t.ToLower().StartsWith($prefix)) { Remove-Item -LiteralPath $p -Force } } }"
 if errorlevel 1 (
@@ -140,7 +140,7 @@ def startup_dir() -> str:
 
 
 def default_install_dir() -> str:
-    """默认安装目录：``%LOCALAPPDATA%\\Programs\\CC输入法``（当前用户可写，无需管理员）。
+    """默认安装目录：``%LOCALAPPDATA%\\Programs\\DeltosInput``（当前用户可写，无需管理员）。
 
     Returns:
         目录绝对路径。
@@ -155,7 +155,7 @@ def payload_dir() -> str:
     """返回内嵌绿色版的目录。
 
     打包成单文件安装器时在 ``sys._MEIPASS/payload``；源码运行时取
-    ``<项目>/dist/CC输入法``（方便开发期直接调试安装器）。
+    ``<项目>/dist/DeltosInput``（方便开发期直接调试安装器）。
 
     Returns:
         绿色版目录路径。
@@ -358,7 +358,7 @@ def create_shortcut(
 
 
 def create_shortcuts(target_dir: str, lnk_name: str = LNK_NAME) -> List[str]:
-    """在桌面与开始菜单创建 CC 输入法快捷方式（不建「启动」文件夹的，那是自启动开关）。
+    """在桌面与开始菜单创建 DeltosInput快捷方式（不建「启动」文件夹的，那是自启动开关）。
 
     Args:
         target_dir: 安装目录。
@@ -445,7 +445,7 @@ def _remove_shortcuts_by_powershell(
 
 
 def remove_shortcuts(target_dir: str = "", lnk_name: str = LNK_NAME) -> List[str]:
-    """删除桌面 / 开始菜单 / 启动文件夹里的 CC 输入法快捷方式。
+    """删除桌面 / 开始菜单 / 启动文件夹里的 DeltosInput快捷方式。
 
     Args:
         target_dir: 给出时只删除「目标指向该目录」的快捷方式（推荐，避免误删
@@ -524,7 +524,7 @@ def install(
         target_dir: 安装目录。
         shortcuts: 是否创建桌面 / 开始菜单快捷方式。
         progress: 进度回调 ``(提示文字, 进度0~1)``。
-        shortcut_name: 快捷方式名称（可自定义，默认 ``CC输入法``；自动规范为 .lnk 文件名）。
+        shortcut_name: 快捷方式名称（可自定义，默认 ``DeltosInput``；自动规范为 .lnk 文件名）。
 
     Returns:
         安装结果信息：``target`` / ``files`` / ``bytes`` / ``shortcuts`` / ``uninstall``。
@@ -592,7 +592,7 @@ def install(
 
 
 def launch(target_dir: str) -> bool:
-    """启动已安装的 CC 输入法。
+    """启动已安装的 DeltosInput。
 
     Args:
         target_dir: 安装目录。
@@ -611,7 +611,7 @@ def launch(target_dir: str) -> bool:
 
 
 def _kill_running() -> None:
-    """结束正在运行的 CC 输入法进程（卸载前调用）。"""
+    """结束正在运行的 DeltosInput进程（卸载前调用）。"""
     try:
         subprocess.run(
             ["taskkill", "/f", "/im", APP_EXE],
@@ -675,7 +675,7 @@ def uninstall(
         target_dir: 安装目录。
         shortcuts: 是否同时删除桌面 / 开始菜单 / 启动文件夹的快捷方式。
         shortcut_name: 安装时自定义的快捷方式名；为空时自动读安装目录里的安装信息
-            （``.cc_install.json``），读不到再用默认 ``CC输入法.lnk``。
+            （``.cc_install.json``），读不到再用默认 ``DeltosInput.lnk``。
 
     Returns:
         安装目录已被删除返回 True。
@@ -1027,8 +1027,8 @@ def build_parser() -> argparse.ArgumentParser:
         解析器。
     """
     parser = argparse.ArgumentParser(
-        prog="CC输入法-安装版",
-        description="CC 输入法 绿色安装器（不写注册表） / CC Input portable installer (no registry)",
+        prog="DeltosInput-安装版",
+        description="DeltosInput 绿色安装器（不写注册表） / DeltosInput portable installer (no registry)",
     )
     parser.add_argument(
         "--lang",
@@ -1037,11 +1037,11 @@ def build_parser() -> argparse.ArgumentParser:
         help="界面语言：auto（默认，跟随系统）/ zh / en — UI language",
     )
     parser.add_argument("--silent", action="store_true", help="静默安装 / 卸载（不显示界面）")
-    parser.add_argument("--dir", default="", help="安装目录（默认 %%LOCALAPPDATA%%\\Programs\\CC输入法）")
+    parser.add_argument("--dir", default="", help="安装目录（默认 %%LOCALAPPDATA%%\\Programs\\DeltosInput）")
     parser.add_argument(
         "--shortcut-name",
         default=None,
-        help="快捷方式名称（默认 CC输入法；桌面与开始菜单都用这个名字；卸载时不填则自动沿用安装时的名字）",
+        help="快捷方式名称（默认 DeltosInput；桌面与开始菜单都用这个名字；卸载时不填则自动沿用安装时的名字）",
     )
     parser.add_argument("--no-shortcuts", action="store_true", help="不创建桌面 / 开始菜单快捷方式")
     parser.add_argument("--no-launch", action="store_true", help="安装完成后不自动启动")

@@ -540,8 +540,8 @@ def test_openai_empty_content_raises(fake_session):
 # 注册表与顺序
 # ---------------------------------------------------------------------------
 def test_registry_contains_all_engines():
-    assert set(engines.ENGINES) == {"caiyun", "mymemory", "google", "openai"}
-    assert engines.AUTO_ORDER == ["caiyun", "mymemory", "google"]
+    assert set(engines.ENGINES) == {"caiyun", "mymemory", "google", "mozhi", "openai"}
+    assert engines.AUTO_ORDER == ["caiyun", "mozhi", "mymemory", "google"]
     assert engines.CACHE_MAX_SIZE == 200
 
 
@@ -591,6 +591,7 @@ def test_parallel_chunks_keep_order_and_run_concurrently():
 
 def test_failed_engine_is_demoted_for_later_auto_requests(monkeypatch):
     """引擎失败后进入冷却期：下一次 auto 请求先走健康引擎，不再重复等它失败。"""
+    monkeypatch.setattr(engines, "AUTO_ORDER", ["caiyun", "mymemory", "google"])
     caiyun = FakeEngine("caiyun", "彩云小译", exc=engines.EngineError("timeout"))
     mymemory = FakeEngine("mymemory", "MyMemory", result="MM")
     monkeypatch.setitem(engines.ENGINES, "caiyun", caiyun)
@@ -625,6 +626,7 @@ def test_fallback_uses_next_engine_when_first_fails(monkeypatch):
     caiyun = FakeEngine("caiyun", "彩云小译", exc=engines.EngineError("彩云 rc=500"))
     mymemory = FakeEngine("mymemory", "MyMemory", result="Hello world")
     google = FakeEngine("google", "Google", result="SHOULD NOT BE USED")
+    monkeypatch.setattr(engines, "AUTO_ORDER", ["caiyun", "mymemory", "google"])
     monkeypatch.setitem(engines.ENGINES, "caiyun", caiyun)
     monkeypatch.setitem(engines.ENGINES, "mymemory", mymemory)
     monkeypatch.setitem(engines.ENGINES, "google", google)
@@ -656,6 +658,11 @@ def test_fallback_all_fail_raises_with_details(monkeypatch):
         "google",
         FakeEngine("google", "Google", exc=engines.EngineError("超时")),
     )
+    monkeypatch.setitem(
+        engines.ENGINES,
+        "mozhi",
+        FakeEngine("mozhi", "Mozhi (Yandex)", exc=engines.EngineError("超时")),
+    )
 
     with pytest.raises(engines.AllEnginesFailed) as excinfo:
         engines.translate_with_fallback("你好", "zh-CN", "en", "auto")
@@ -664,6 +671,7 @@ def test_fallback_all_fail_raises_with_details(monkeypatch):
     assert "彩云小译" in message
     assert "MyMemory" in message
     assert "Google" in message
+    assert "Mozhi" in message
 
 
 def test_fallback_preferred_engine_goes_first(monkeypatch):
@@ -694,6 +702,7 @@ def test_fallback_skips_unavailable_engine(monkeypatch):
 
 
 def test_fallback_treats_blank_result_as_failure(monkeypatch):
+    monkeypatch.setattr(engines, "AUTO_ORDER", ["caiyun", "mymemory", "google"])
     monkeypatch.setitem(
         engines.ENGINES, "caiyun", FakeEngine("caiyun", "彩云小译", result="   ")
     )
@@ -873,6 +882,7 @@ def test_caiyun_skipped_for_zh_tw_and_european_languages(monkeypatch):
     caiyun.supports = lambda src, tgt: (
         src != tgt and src in {"zh-CN", "en", "ja", "ko"} and tgt in {"zh-CN", "en", "ja", "ko"}
     )
+    monkeypatch.setattr(engines, "AUTO_ORDER", ["caiyun", "mymemory", "google"])
     monkeypatch.setitem(engines.ENGINES, "caiyun", caiyun)
     monkeypatch.setitem(engines.ENGINES, "mymemory", mymemory)
     monkeypatch.setitem(engines.ENGINES, "google", google)
@@ -904,6 +914,7 @@ def test_fallback_skips_caiyun_for_ms_and_fil(monkeypatch):
     google = FakeEngine("google", "Google", result="SHOULD NOT BE USED")
     # 用真实 supports() 规则约束替身：彩云只支持 zh/en/ja/ko
     caiyun.supports = lambda src, tgt: src in {"zh-CN", "en", "ja", "ko"} and tgt in {"zh-CN", "en", "ja", "ko"}
+    monkeypatch.setattr(engines, "AUTO_ORDER", ["caiyun", "mymemory", "google"])
     monkeypatch.setitem(engines.ENGINES, "caiyun", caiyun)
     monkeypatch.setitem(engines.ENGINES, "mymemory", mymemory)
     monkeypatch.setitem(engines.ENGINES, "google", google)
@@ -922,6 +933,7 @@ def test_fallback_skips_caiyun_for_fil_when_user_prefers_it(monkeypatch):
     caiyun = FakeEngine("caiyun", "彩云小译", result="SHOULD NOT BE USED")
     mymemory = FakeEngine("mymemory", "MyMemory", result="Kumusta")
     caiyun.supports = lambda src, tgt: src in {"zh-CN", "en", "ja", "ko"} and tgt in {"zh-CN", "en", "ja", "ko"}
+    monkeypatch.setattr(engines, "AUTO_ORDER", ["caiyun", "mymemory", "google"])
     monkeypatch.setitem(engines.ENGINES, "caiyun", caiyun)
     monkeypatch.setitem(engines.ENGINES, "mymemory", mymemory)
 
@@ -998,6 +1010,7 @@ def test_caiyun_rate_limit_falls_back_to_next_engine(monkeypatch):
         "caiyun", "彩云小译", exc=engines.EngineError("彩云小译：请求被限流，请稍后再试")
     )
     mymemory = FakeEngine("mymemory", "MyMemory", result="Hello")
+    monkeypatch.setattr(engines, "AUTO_ORDER", ["caiyun", "mymemory", "google"])
     monkeypatch.setitem(engines.ENGINES, "caiyun", caiyun)
     monkeypatch.setitem(engines.ENGINES, "mymemory", mymemory)
 

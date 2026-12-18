@@ -17,8 +17,8 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 import pytest
 
-from PySide6.QtCore import QPoint, Qt
-from PySide6.QtGui import QGuiApplication, QIcon
+from PySide6.QtCore import QEvent, QPoint, QPointF, Qt
+from PySide6.QtGui import QGuiApplication, QIcon, QMouseEvent
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication, QLabel, QPushButton
 
@@ -165,7 +165,7 @@ def test_placeholder_fits_or_elides_with_ellipsis(qapp):
 def test_float_window_builds(qapp, cfg):
     window = ui_float.FloatWindow(cfg)
 
-    assert window.windowTitle() == "CC · 边写边译"
+    assert window.windowTitle() == "DeltosInput · 边写边译"
     assert bool(window.windowFlags() & Qt.WindowType.FramelessWindowHint)
     # 默认不钉住：不强制置顶，点到浏览器等窗口后自动退到后面（不挡页面）
     assert not bool(window.windowFlags() & Qt.WindowType.WindowStaysOnTopHint)
@@ -189,13 +189,16 @@ def test_float_window_has_all_controls(qapp, cfg):
     window = ui_float.FloatWindow(cfg)
 
     combo = window._engine_combo
-    assert combo.count() == 5
+    assert combo.count() == len(engines.ENGINE_LABELS) + 2
     assert [combo.itemData(i) for i in range(combo.count())] == [
         "auto",
         "caiyun",
         "mymemory",
         "google",
+        "mozhi",
         "openai",
+        None,
+        "__custom_engine__",
     ]
     assert combo.currentData() == "caiyun"
     assert window._status.text() == "就绪"
@@ -208,7 +211,7 @@ def test_float_window_has_all_controls(qapp, cfg):
     assert "Esc" in hint.text()
 
     title = window.findChild(QLabel, "titleLabel")
-    assert title is not None and title.text() == "CC · 边写边译"
+    assert title is not None and title.text() == "DeltosInput · 边写边译"
     badge = window.findChild(QPushButton, "langBadge")
     assert badge is not None and "中文" in badge.text() and "English" in badge.text()
     assert "⇄" in badge.text()
@@ -219,16 +222,32 @@ def test_float_window_has_all_controls(qapp, cfg):
     assert window._input_edit.acceptRichText() is False
 
     # 新增的窗口形态控件：纯图标按钮（无文字，鼠标悬停 tooltip 显示名称）
-    for button in (window._lang_btn, window._pin_btn, window._collapse_btn):
+    for button in (
+        window._lang_btn,
+        window._emoji_btn,
+        window._voice_btn,
+        window._clear_btn,
+        window._restore_btn,
+        window._pin_btn,
+        window._collapse_btn,
+        window._history_btn,
+        window._menu_btn,
+        window._close_btn,
+    ):
         assert button.objectName() == "iconBtn"
         assert button.text() == ""
         assert not button.icon().isNull()
         assert button.toolTip()
         assert button.width() == button.height() == ui_float._ICON_BTN_SIZE
     assert window._lang_btn.toolTip() == "选择语言"
-    assert window._pin_btn.isCheckable() and window._pin_btn.toolTip() == "始终置顶"
+    assert window._pin_btn.isCheckable() and window._pin_btn.toolTip() == "钉住（置顶并锁定位置）"
     assert window._collapse_btn.toolTip() == "收起为标题栏"
     assert window._engine_combo.toolTip() == "翻译引擎"
+    assert window._voice_btn.toolTip() == "语音输入（F10）"
+    assert window._clear_btn.toolTip() == "清空输入"
+    assert window._restore_btn.toolTip() == "恢复（暂无可恢复的文本）"
+    assert window._voice_countdown.objectName() == "voiceCountdown"
+    assert window._voice_countdown.isHidden()
     window.deleteLater()
     qapp.processEvents()
 
@@ -237,7 +256,19 @@ def test_float_window_has_all_controls(qapp, cfg):
 # 窗口形态：语言菜单 / 自动高度 / 收起展开 / 钉住 / 拖动缩放
 # ---------------------------------------------------------------------------
 def test_title_bar_icons_render_non_empty(qapp):
-    for kind in ("globe", "pin", "chevron_up", "chevron_down", "close"):
+    for kind in (
+        "globe",
+        "emoji",
+        "history",
+        "menu",
+        "mic",
+        "clear",
+        "restore",
+        "pin",
+        "chevron_up",
+        "chevron_down",
+        "close",
+    ):
         pixmap = ui_float._paint_icon(kind, "#6B7280")
         assert not pixmap.isNull()
         assert pixmap.width() == int(ui_float._ICON_SIZE * 2)
@@ -441,6 +472,8 @@ def test_collapse_and_expand(qapp, cfg):
 
 def test_pin_toggle_applies_flag_and_persists(qapp, cfg):
     window = ui_float.FloatWindow(cfg)
+    window.activate(0)
+    qapp.processEvents()
     assert window.is_pinned() is False
 
     window.set_pinned(True)
@@ -448,6 +481,22 @@ def test_pin_toggle_applies_flag_and_persists(qapp, cfg):
     assert window.is_pinned() is True
     assert window._pin_btn.isChecked() is True
     assert bool(window.windowFlags() & Qt.WindowType.WindowStaysOnTopHint)
+    # 钉住 = 置顶 + 锁定位置与大小：不能再拖动、不能再用边框缩放
+    assert window._pin_btn.toolTip() == i18n.t("float.tip.pinned")
+    assert window._edges_at(QPoint(1, 1)) == 0
+    assert window._edges_at(QPoint(window.width() - 1, window.height() - 1)) == 0
+    start = window.pos()
+    window._drag_offset = None
+    title_click = QMouseEvent(
+        QEvent.Type.MouseButtonPress,
+        QPointF(window.rect().center()),
+        QPointF(start.x() + 50, start.y() + 10),
+        Qt.MouseButton.LeftButton,
+        Qt.MouseButton.LeftButton,
+        Qt.KeyboardModifier.NoModifier,
+    )
+    window.mousePressEvent(title_click)
+    assert window._drag_offset is None, "钉住后仍能开始拖动窗口"
     saved = json.loads(open(config.CONFIG_PATH, encoding="utf-8").read())
     assert saved["window"]["pinned"] is True
 
@@ -456,8 +505,11 @@ def test_pin_toggle_applies_flag_and_persists(qapp, cfg):
     assert window.is_pinned() is False
     assert window._pin_btn.isChecked() is False
     assert not bool(window.windowFlags() & Qt.WindowType.WindowStaysOnTopHint)
+    assert window._pin_btn.toolTip() == i18n.t("float.tip.pin")
+    assert window._edges_at(QPoint(1, 1)) != 0
     saved = json.loads(open(config.CONFIG_PATH, encoding="utf-8").read())
     assert saved["window"]["pinned"] is False
+    window.hide()
     window.deleteLater()
     qapp.processEvents()
 
@@ -527,7 +579,7 @@ def test_resize_edge_detection_and_cursors(qapp, cfg):
 
 
 def test_app_menu_create_shortcut_default_and_custom(qapp, cfg, tmp_path, monkeypatch):
-    """菜单「创建桌面快捷方式」：默认 CC输入法.lnk；名称 / 图标可在 config.json 的 shortcut 段自定义。"""
+    """菜单「创建桌面快捷方式」：默认 DeltosInput.lnk；名称 / 图标可在 config.json 的 shortcut 段自定义。"""
     import main as main_module
     import shortcut
 
@@ -541,10 +593,10 @@ def test_app_menu_create_shortcut_default_and_custom(qapp, cfg, tmp_path, monkey
     action = next(a for a in controller._menu.actions() if a.text() == "创建桌面快捷方式")
     assert "shortcut" in action.toolTip()
 
-    # 默认名称：CC输入法.lnk
+    # 默认名称：DeltosInput.lnk
     controller._on_create_shortcut()
     qapp.processEvents()
-    assert (out / "CC输入法.lnk").is_file()
+    assert (out / "DeltosInput.lnk").is_file()
 
     # 自定义名称：config["shortcut"]["name"]
     cfg["shortcut"] = {"name": "我的CC翻译", "icon": ""}
@@ -552,8 +604,8 @@ def test_app_menu_create_shortcut_default_and_custom(qapp, cfg, tmp_path, monkey
     qapp.processEvents()
     assert (out / "我的CC翻译.lnk").is_file()
 
-    # 自定义图标：用 assets/cc.ico
-    cfg["shortcut"] = {"name": "带图标", "icon": str(config.__file__).replace("config.py", "assets/cc.ico")}
+    # 自定义图标：用 assets/deltos.ico
+    cfg["shortcut"] = {"name": "带图标", "icon": str(config.__file__).replace("config.py", "assets/deltos.ico")}
     controller._on_create_shortcut()
     qapp.processEvents()
     assert (out / "带图标.lnk").is_file()
@@ -982,6 +1034,7 @@ def test_all_engines_failed_shows_error_status(qapp, cfg, monkeypatch, paste_rec
     install_engine(monkeypatch, FailingEngine("caiyun", "彩云小译", "rc=1001"))
     install_engine(monkeypatch, FailingEngine("mymemory", "MyMemory", "配额已用尽"))
     install_engine(monkeypatch, FailingEngine("google", "Google", "超时"))
+    install_engine(monkeypatch, FailingEngine("mozhi", "Mozhi (Yandex)", "超时"))
 
     window = ui_float.FloatWindow(cfg)
     window.activate(0)

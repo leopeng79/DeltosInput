@@ -15,6 +15,7 @@
 from __future__ import annotations
 
 import html
+import os
 import re
 import threading
 import time
@@ -135,6 +136,7 @@ ENGINE_LABELS: Dict[str, str] = {
     "caiyun": "彩云小译",
     "mymemory": "MyMemory",
     "google": "Google",
+    "mozhi": "Mozhi（Yandex）",
     "openai": "OpenAI 兼容",
 }
 
@@ -167,11 +169,11 @@ CACHE_MAX_SIZE = 200
 RETRY_BACKOFF_SECONDS = 0.6
 
 #: 应用版本号（唯一来源：User-Agent、关于框、--version 均取自这里）
-APP_VERSION = "0.4.0"
+APP_VERSION = "0.6.0"
 
 USER_AGENT = (
     "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
-    "(KHTML, like Gecko) Chrome/124.0 Safari/537.36 CC-IME/" + APP_VERSION
+    "(KHTML, like Gecko) Chrome/124.0 Safari/537.36 DeltosInput/" + APP_VERSION
 )
 
 _session_local = threading.local()
@@ -759,6 +761,94 @@ class GoogleEngine(BaseEngine):
 
 
 # ---------------------------------------------------------------------------
+# Mozhi 免费聚合接口（开源前端，默认走 Yandex 引擎；无需 Key）
+# ---------------------------------------------------------------------------
+class MozhiEngine(BaseEngine):
+    """Mozhi 公共实例（开源翻译前端，默认使用 Yandex 引擎，无需 API Key）。
+
+    实例地址可用环境变量 ``CC_MOZHI_URL`` 覆盖（自建实例）；语言代码映射：
+    ``zh-CN`` / ``zh-TW`` → ``zh``、``fil`` → ``tl``（Yandex 使用 ISO 639-1）。
+    对繁体中文目标返回简体中文，质量不足时自动回退到 MyMemory / Google。
+    """
+
+    key = "mozhi"
+    label = "Mozhi (Yandex)"
+    timeout = (3.5, 8.0)
+    chunk_limit = DEFAULT_CHUNK_LIMIT
+    err_request = "Mozhi 请求失败"
+    err_parse = "Mozhi 响应无法解析"
+    #: 应用语言代码 → Mozhi / Yandex 语言代码（未列出的原样传递）
+    _CODES: Dict[str, str] = {"zh-CN": "zh", "zh-TW": "zh", "fil": "tl"}
+
+    @property
+    def url(self) -> str:
+        """Mozhi 翻译接口地址（默认公共实例，可用 ``CC_MOZHI_URL`` 指向自建实例）。"""
+        base = os.environ.get("CC_MOZHI_URL", "").strip() or "https://mozhi.pussthecat.org"
+        base = base.rstrip("/")
+        if base.endswith("/api/translate"):
+            return base
+        return base + "/api/translate"
+
+    def translate(self, text: str, src: str, tgt: str) -> str:
+        """调用 Mozhi 接口翻译（超长文本先分块）。
+
+        Args:
+            text: 原文。
+            src: 源语言。
+            tgt: 目标语言。
+
+        Returns:
+            译文。
+
+        Raises:
+            EngineError: 请求失败或响应结构异常。
+        """
+        cleaned = (text or "").strip()
+        if not cleaned:
+            return ""
+        resolved_src, resolved_tgt = _resolve_pair(src, tgt, cleaned)
+        return self._run_chunks(
+            chunk_text(cleaned, limit=self.chunk_limit),
+            lambda chunk: self._translate_chunk(chunk, resolved_src, resolved_tgt),
+        )
+
+    def _translate_chunk(self, text: str, src: str, tgt: str) -> str:
+        """翻译单个文本块。
+
+        Args:
+            text: 文本块。
+            src: 源语言代码。
+            tgt: 目标语言代码。
+
+        Returns:
+            该块的译文。
+
+        Raises:
+            EngineError: 请求失败或响应结构异常。
+        """
+        params = {
+            "engine": "yandex",
+            "from": self._CODES.get(src, src),
+            "to": self._CODES.get(tgt, tgt),
+            "text": text,
+        }
+        _status, data = _http_json(
+            "get",
+            self.url,
+            self.timeout,
+            i18n.t("engine.mozhi.err_request"),
+            i18n.t("engine.mozhi.err_parse"),
+            params=params,
+        )
+        if not isinstance(data, dict):
+            raise EngineError(i18n.t("engine.mozhi.bad_response"))
+        translated = str(data.get("translated-text") or data.get("translatedText") or "")
+        if not translated.strip():
+            raise EngineError(i18n.t("engine.mozhi.empty"))
+        return translated
+
+
+# ---------------------------------------------------------------------------
 # OpenAI 兼容接口（需在 config.json 配置）
 # ---------------------------------------------------------------------------
 _OPENAI_SETTINGS: Dict[str, str] = {"base_url": "", "api_key": "", "model": ""}
@@ -873,7 +963,7 @@ class OpenAICompatEngine(BaseEngine):
 #: - generic：通用 HTTP JSON 接口（url / headers / body / response_path 模板）
 CUSTOM_ENGINE_TYPES = ("libretranslate", "deepl", "openai", "generic")
 #: 内置引擎 key（自定义引擎不得占用）
-BUILTIN_ENGINE_KEYS = ("caiyun", "mymemory", "google", "openai")
+BUILTIN_ENGINE_KEYS = ("caiyun", "mymemory", "google", "mozhi", "openai")
 
 #: LibreTranslate 语言代码（应用代码 → LibreTranslate 代码；未列出的原样传递）
 _LIBRE_CODES: Dict[str, str] = {"zh-CN": "zh", "zh-TW": "zt", "fil": "tl"}
@@ -888,6 +978,158 @@ _DEEPL_TARGET: Dict[str, str] = {
 }
 #: 自定义引擎 key 规则：小写字母开头，仅含小写字母 / 数字 / 下划线，2~32 位
 _CUSTOM_KEY_RE = re.compile(r"^[a-z][a-z0-9_]{1,31}$")
+
+
+def is_valid_custom_key(key: str) -> bool:
+    """判断自定义引擎 key 是否合法（小写字母开头，2~32 位，仅小写字母 / 数字 / 下划线）。
+
+    Args:
+        key: 待校验的 key。
+
+    Returns:
+        合法返回 True。
+    """
+    return bool(_CUSTOM_KEY_RE.match(str(key or "").strip().lower()))
+
+
+#: 自定义引擎「从模板添加」的预设（UI 对话框使用；不直接注册为内置引擎）。
+#: 每个预设是一份完整的 custom_engines 条目，用户只需补上自己的 API Key。
+CUSTOM_ENGINE_PRESETS: List[Dict[str, Any]] = [
+    {
+        "id": "deepl_free",
+        "label": "DeepL API Free",
+        "key": "deepl_free",
+        "name": "DeepL Free",
+        "type": "deepl",
+        "url": "",
+        "api_key": "",
+        "timeout": 10,
+    },
+    {
+        "id": "libretranslate",
+        "label": "LibreTranslate (self-hosted)",
+        "key": "libretranslate",
+        "name": "LibreTranslate",
+        "type": "libretranslate",
+        "url": "http://127.0.0.1:5000",
+        "api_key": "",
+        "timeout": 10,
+    },
+    {
+        "id": "ollama",
+        "label": "Ollama (local, offline)",
+        "key": "ollama",
+        "name": "Ollama",
+        "type": "openai",
+        "url": "http://127.0.0.1:11434/v1",
+        "api_key": "",
+        "model": "qwen2.5:7b",
+        "timeout": 30,
+    },
+    {
+        "id": "openai",
+        "label": "OpenAI",
+        "key": "openai_api",
+        "name": "OpenAI",
+        "type": "openai",
+        "url": "https://api.openai.com/v1",
+        "api_key": "",
+        "model": "gpt-4o-mini",
+        "timeout": 20,
+    },
+    {
+        "id": "gemini",
+        "label": "Google Gemini (OpenAI-compatible, free tier)",
+        "key": "gemini",
+        "name": "Gemini",
+        "type": "openai",
+        "url": "https://generativelanguage.googleapis.com/v1beta/openai",
+        "api_key": "",
+        "model": "gemini-2.5-flash",
+        "timeout": 20,
+    },
+    {
+        "id": "groq",
+        "label": "Groq (free tier)",
+        "key": "groq",
+        "name": "Groq",
+        "type": "openai",
+        "url": "https://api.groq.com/openai/v1",
+        "api_key": "",
+        "model": "llama-3.3-70b-versatile",
+        "timeout": 20,
+    },
+    {
+        "id": "mistral",
+        "label": "Mistral AI (free tier)",
+        "key": "mistral",
+        "name": "Mistral",
+        "type": "openai",
+        "url": "https://api.mistral.ai/v1",
+        "api_key": "",
+        "model": "mistral-small-latest",
+        "timeout": 20,
+    },
+    {
+        "id": "openrouter",
+        "label": "OpenRouter",
+        "key": "openrouter",
+        "name": "OpenRouter",
+        "type": "openai",
+        "url": "https://openrouter.ai/api/v1",
+        "api_key": "",
+        "model": "openai/gpt-4o-mini",
+        "timeout": 20,
+    },
+    {
+        "id": "deepseek",
+        "label": "DeepSeek",
+        "key": "deepseek",
+        "name": "DeepSeek",
+        "type": "openai",
+        "url": "https://api.deepseek.com/v1",
+        "api_key": "",
+        "model": "deepseek-chat",
+        "timeout": 20,
+    },
+    {
+        "id": "azure",
+        "label": "Microsoft Translator (Azure)",
+        "key": "azure",
+        "name": "Microsoft Translator",
+        "type": "generic",
+        "url": "https://api.cognitive.microsofttranslator.com/translate?api-version=3.0&from={src}&to={tgt}",
+        "api_key": "",
+        "timeout": 10,
+        "method": "POST",
+        "headers": {
+            "Ocp-Apim-Subscription-Key": "{api_key}",
+            "Content-Type": "application/json",
+        },
+        "body": [{"Text": "{text}"}],
+        "response_path": "0.translations.0.text",
+        "lang_map": {"zh-CN": "zh-Hans", "zh-TW": "zh-Hant"},
+    },
+    {
+        "id": "google_cloud",
+        "label": "Google Cloud Translation",
+        "key": "google_cloud",
+        "name": "Google Cloud",
+        "type": "generic",
+        "url": "https://translation.googleapis.com/language/translate/v2?key={api_key}",
+        "api_key": "",
+        "timeout": 10,
+        "method": "POST",
+        "headers": {"Content-Type": "application/json"},
+        "body": {
+            "q": "{text}",
+            "source": "{src}",
+            "target": "{tgt}",
+            "format": "text",
+        },
+        "response_path": "data.translations.0.translatedText",
+    },
+]
 
 
 def _fill_template(value: Any, ctx: Dict[str, str]) -> Any:
@@ -1153,11 +1395,13 @@ ENGINES: Dict[str, BaseEngine] = {
     "caiyun": CaiyunEngine(),
     "mymemory": MyMemoryEngine(),
     "google": GoogleEngine(),
+    "mozhi": MozhiEngine(),
     "openai": OpenAICompatEngine(),
 }
 
 #: auto 模式下的尝试顺序（openai 排在最后，避免免费链路未测就产生费用）
-AUTO_ORDER: List[str] = ["caiyun", "mymemory", "google"]
+#: Mozhi（Yandex 引擎）在 MyMemory 之前：无每日字符配额、小语种质量更稳；失败会进入冷却并回退。
+AUTO_ORDER: List[str] = ["caiyun", "mozhi", "mymemory", "google"]
 
 #: 引擎失败后的冷却秒数：冷却期内自动回退把它排到健康引擎之后（避免每次都等它超时）
 ENGINE_COOLDOWN_SECONDS = 60.0

@@ -17,6 +17,14 @@
   "custom_engines": [],
   "speech": {
     "engine": "auto",
+    "local": {
+      "enabled": true,
+      "models_dir": "",
+      "language": "",
+      "max_seconds": 60,
+      "threads": 0,
+      "mirror": ""
+    },
     "openai": {
       "base_url": "https://api.openai.com/v1",
       "api_key": "",
@@ -32,7 +40,7 @@
     "pinned": false
   },
   "shortcut": {
-    "name": "CC输入法",
+    "name": "DeltosInput",
     "icon": ""
   },
   "ui": {

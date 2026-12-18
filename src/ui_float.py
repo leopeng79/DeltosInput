@@ -1,4 +1,4 @@
-"""CC 输入法浮窗（PySide6 实现，默认热键 F9）。
+"""DeltosInput浮窗（PySide6 实现，默认热键 F9）。
 
 左侧输入原文、右侧实时显示译文；Enter 上屏并发送、Ctrl+Enter 仅上屏、
 Shift+Enter 换行、Esc 取消。目标语言由 config["source_lang"/"target_lang"] 决定。
@@ -6,10 +6,15 @@ Shift+Enter 换行、Esc 取消。目标语言由 config["source_lang"/"target_l
 窗口形态（尽量不挡页面）：
 - 默认只有「两行输入」的紧凑高度，随输入文字增减自动增高/回落（2~8 行，见 _fit_body）；
 - 标题栏「收起 / 展开」：一键折叠成只剩标题栏的细条，再点还原；
-- 标题栏「钉住」：勾选后始终置顶；不勾选时点到浏览器等窗口会自动退到后面；
+- 标题栏「钉住」：勾选后始终置顶并锁定窗口位置 / 大小（不能再拖动或缩放）；
+  不勾选时点到浏览器等窗口会自动退到后面，标题栏可拖动、边框可缩放；
 - 拖动窗口边框 / 四角可自由调整大小（宽度会记进 config["window"]["width"]）；
 - 标题栏「语言 ▾」：直接列出全部翻译方向（中文 ⇄ English / 日本語 / 韩语 / 马来语 / 菲律宾语），
-  徽标「中文 ⇄ English」点击仍是快速反向。
+  徽标「中文 ⇄ English」点击仍是快速反向；
+- 标题栏「麦克风」：开始 / 结束语音输入（悬停显示热键），录音时按钮高亮并显示剩余时间倒计时；
+- 标题栏「清空 / 恢复」：一键清空输入；恢复按输入顺序找回最近 10 条文本（清空、替换、发送、
+  隐藏前都会自动存档，更早的记录去「历史记录」里找）；
+- 钉住 / 收起展开等按钮只改变窗口形态，不会清空或改动已输入的文本。
 
 翻译走全局 QThreadPool（并发数由 :func:`configure_pool` 限制，默认 2），
 结果通过 Qt 信号回到主线程；用 generation 计数丢弃过期结果，避免旧请求的译文
@@ -47,6 +52,7 @@ from PySide6.QtGui import (
     QPainterPath,
     QPen,
     QPixmap,
+    QTextCursor,
 )
 from PySide6.QtWidgets import (
     QComboBox,
@@ -91,6 +97,9 @@ _MAX_LINES = 8
 _EDIT_CHROME = 20
 #: QTextDocument 默认上下边距合计（4 + 4）
 _DOC_MARGIN = 8
+
+#: 「恢复」按钮最多保留的最近输入文本条数
+_RESTORE_LIMIT = 10
 
 #: 拖动缩放的边标记
 _EDGE_LEFT = 1
@@ -141,7 +150,7 @@ def _fit_placeholder_text(edit: Any, text: str) -> str:
 
 
 def _engine_item_text(key: str) -> str:
-    """返回引擎下拉框中某项的显示文字（auto 用短名，其余走 i18n）。
+    """返回引擎下拉框中某项的显示文字（auto 用短名，自定义入口用提示文案，其余走 i18n）。
 
     Args:
         key: 引擎 key。
@@ -151,7 +160,13 @@ def _engine_item_text(key: str) -> str:
     """
     if key == "auto":
         return i18n.t("float.engine.auto_short")
+    if key == _CUSTOM_ENGINE_ITEM:
+        return i18n.t("float.engine.custom_item")
     return engines.engine_label(key)
+
+
+#: 引擎下拉框底部「＋ 自定义翻译引擎…」条目的 data 标记（不是真实引擎 key）
+_CUSTOM_ENGINE_ITEM = "__custom_engine__"
 
 #: 图标按钮尺寸与图标绘制尺寸（逻辑像素）
 _ICON_BTN_SIZE = 26
@@ -162,7 +177,8 @@ def _paint_icon(kind: str, color: str) -> QPixmap:
     """用 QPainter 画一个 16x16 线性图标（2x 超采样，高分屏清晰）。
 
     Args:
-        kind: 图标类型：``globe``（语言）/ ``emoji``（表情）/ ``pin``（钉住）/
+        kind: 图标类型：``globe``（语言）/ ``emoji``（表情）/ ``mic``（语音输入）/
+            ``clear``（清空）/ ``restore``（恢复）/ ``pin``（钉住）/
             ``chevron_up``（收起）/ ``chevron_down``（展开）/ ``history``（历史记录）/
             ``menu``（菜单）/ ``close``（关闭）。
         color: 线条颜色，例如 ``#6B7280``。
@@ -231,6 +247,35 @@ def _paint_icon(kind: str, color: str) -> QPixmap:
         # 历史记录：时钟（外圆 + 时针分针）
         painter.drawEllipse(QRectF(1.8, 1.8, s - 3.6, s - 3.6))
         painter.drawPolyline([QPointF(8.0, 4.2), QPointF(8.0, 8.2), QPointF(10.8, 9.8)])
+    elif kind == "mic":
+        # 麦克风：胶囊话筒 + U 形支架 + 底座
+        painter.drawRoundedRect(QRectF(6.1, 2.0, 3.8, 7.6), 1.9, 1.9)
+        painter.drawArc(QRectF(3.6, 5.2, 8.8, 7.0), 180 * 16, 180 * 16)
+        painter.drawLine(QPointF(8.0, 12.2), QPointF(8.0, 14.2))
+        painter.drawLine(QPointF(5.4, 14.2), QPointF(10.6, 14.2))
+    elif kind == "clear":
+        # 清空：退格键轮廓 + 中间叉号
+        painter.drawPolyline(
+            [
+                QPointF(6.2, 3.6),
+                QPointF(13.2, 3.6),
+                QPointF(13.2, 12.4),
+                QPointF(6.2, 12.4),
+                QPointF(2.4, 8.0),
+                QPointF(6.2, 3.6),
+            ]
+        )
+        painter.drawLine(QPointF(8.2, 6.2), QPointF(11.2, 9.8))
+        painter.drawLine(QPointF(11.2, 6.2), QPointF(8.2, 9.8))
+    elif kind == "restore":
+        # 恢复 / 撤销：向左回转的箭头
+        path = QPainterPath()
+        path.moveTo(12.6, 12.2)
+        path.cubicTo(12.6, 8.0, 10.4, 6.4, 5.4, 6.4)
+        painter.drawPath(path)
+        painter.drawPolyline(
+            [QPointF(8.6, 3.6), QPointF(5.2, 6.4), QPointF(8.6, 9.2)]
+        )
     elif kind == "menu":
         # 菜单（三条横线）
         for y in (4.0, 8.0, 12.0):
@@ -437,7 +482,7 @@ class _PreviewBrowser(_GlassContextMenuMixin, QTextBrowser):
 
 
 class FloatWindow(QWidget):
-    """CC 输入法主浮窗（边写边译）。
+    """DeltosInput主浮窗（边写边译）。
 
     Args:
         cfg: 配置字典（与 main.py 共享同一对象，修改后会写回 config.json）。
@@ -445,9 +490,15 @@ class FloatWindow(QWidget):
 
     Signals:
         history_requested: 点击标题栏「历史记录」按钮，请求打开历史记录对话框。
+        custom_engine_requested: 在引擎下拉框底部选择「自定义翻译引擎…」，请求打开管理对话框。
+        voice_setup_requested: 语音输入没有任何可用引擎时发出，请求打开「启用语音输入」引导。
+        mic_error_occurred: 打开麦克风失败时发出（携带错误文案），请求显示麦克风检测引导。
     """
 
     history_requested = Signal()
+    custom_engine_requested = Signal()
+    voice_setup_requested = Signal()
+    mic_error_occurred = Signal(str)
 
     def __init__(self, cfg: Dict[str, Any], parent: Optional[QWidget] = None) -> None:
         super().__init__(parent)
@@ -484,6 +535,11 @@ class FloatWindow(QWidget):
         self._auto_width: int = 0
         self._input_placeholder_full: str = ""
         self._preview_placeholder_full: str = i18n.t("float.placeholder.preview")
+        # 最近输入文本（旧 → 新，最多 _RESTORE_LIMIT 条），供「恢复」按钮按输入顺序找回
+        self._recent_texts: list = []
+        self._restore_index: int = 0
+        # 切换窗口标志（钉住）时 Qt 会先隐藏再显示窗口：期间禁止 hideEvent 清空输入
+        self._suppress_hide_reset: bool = False
 
         self._bridge = _TranslateBridge(self)
         self._bridge.done.connect(self._on_translate_done)
@@ -539,19 +595,27 @@ class FloatWindow(QWidget):
         return max(_MIN_WIDTH, width)
 
     def _apply_window_flags(self) -> None:
-        """按 ``_pinned`` 应用窗口标志：钉住 = 始终置顶；不钉住 = 普通层级（可被浏览器盖住）。"""
+        """按 ``_pinned`` 应用窗口标志：钉住 = 始终置顶并锁定位置；不钉住 = 普通层级（可被浏览器盖住）。
+
+        Qt 的 ``setWindowFlags`` 会先把可见窗口隐藏再重新显示，从而触发 ``hideEvent``；
+        这里用 ``_suppress_hide_reset`` 屏蔽隐藏时的内容清理，保证切换钉住不会清空输入文本。
+        """
         flags = Qt.WindowType.FramelessWindowHint | Qt.WindowType.Tool
         if self._pinned:
             flags |= Qt.WindowType.WindowStaysOnTopHint
         was_visible = self.isVisible()
-        self.setWindowFlags(flags)
-        if was_visible:
-            self.show()
-            self.raise_()
-            self.activateWindow()
-            edit = getattr(self, "_input_edit", None)
-            if edit is not None:
-                edit.setFocus()
+        self._suppress_hide_reset = True
+        try:
+            self.setWindowFlags(flags)
+            if was_visible:
+                self.show()
+                self.raise_()
+                self.activateWindow()
+                edit = getattr(self, "_input_edit", None)
+                if edit is not None:
+                    edit.setFocus()
+        finally:
+            self._suppress_hide_reset = False
 
     def _build_ui(self) -> None:
         """搭建标题栏 / 左右分栏 / 状态栏三段式布局。"""
@@ -613,7 +677,31 @@ class FloatWindow(QWidget):
         self._emoji_panel.emoji_chosen.connect(self._insert_emoji)
         self._emoji_btn.clicked.connect(self._on_emoji_clicked)
 
-        # 钉住（始终置顶）：图钉图标，勾选后变蓝
+        # 语音输入：小麦克风图标按钮（悬停显示「语音输入（F10）」），录音时高亮并显示倒计时
+        self._voice_btn = _make_icon_button(
+            card, "mic", self._voice_tooltip(), colors, checkable=True
+        )
+        self._icon_buttons["voice"] = self._voice_btn
+        self._voice_btn.clicked.connect(self._on_voice_clicked)
+        self._voice_countdown = QLabel("", card)
+        self._voice_countdown.setObjectName("voiceCountdown")
+        self._voice_countdown.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self._voice_countdown.setToolTip(i18n.t("voice.countdown.tip", remaining="", max=""))
+        self._voice_countdown.setVisible(False)
+
+        # 清空：退格图标，一键清空输入区（清空前自动存档，可用「恢复」找回）
+        self._clear_btn = _make_icon_button(card, "clear", i18n.t("float.tip.clear"), colors)
+        self._icon_buttons["clear"] = self._clear_btn
+        self._clear_btn.clicked.connect(self.clear_input)
+
+        # 恢复：撤销箭头图标，按输入顺序恢复最近 10 条文本
+        self._restore_btn = _make_icon_button(
+            card, "restore", i18n.t("float.tip.restore_empty"), colors
+        )
+        self._icon_buttons["restore"] = self._restore_btn
+        self._restore_btn.clicked.connect(self.restore_recent)
+
+        # 钉住（始终置顶 + 锁定位置 / 大小）：图钉图标，勾选后变蓝
         self._pin_btn = _make_icon_button(
             card,
             "pin",
@@ -624,6 +712,7 @@ class FloatWindow(QWidget):
         self._icon_buttons["pin"] = self._pin_btn
         self._pin_btn.setChecked(self._pinned)
         self._pin_btn.clicked.connect(self.set_pinned)
+        self._update_pin_tooltip()
 
         # 收起 / 展开（折叠成只剩标题栏的细条）：上下箭头图标
         self._collapse_btn = _make_icon_button(
@@ -633,12 +722,14 @@ class FloatWindow(QWidget):
         self._collapse_btn.clicked.connect(self._on_collapse_clicked)
 
         self._engine_combo = QComboBox(card)
-        for key in engines.ENGINE_LABELS:
-            self._engine_combo.addItem(_engine_item_text(key), key)
+        # 底部「＋ 自定义翻译引擎…」入口文字较长：不让它撑大闭合状态下的 sizeHint，
+        # 实际宽度由 _ensure_min_width 按当前最长引擎名单独计算。
+        self._engine_combo.setSizeAdjustPolicy(
+            QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon
+        )
+        self._engine_combo.setMinimumContentsLength(4)
         current_engine = str(self._cfg.get("engine", "auto") or "auto")
-        index = self._engine_combo.findData(current_engine)
-        if index >= 0:
-            self._engine_combo.setCurrentIndex(index)
+        self._populate_engine_combo(current_engine)
         self._engine_combo.currentIndexChanged.connect(self._on_engine_changed)
         self._engine_combo.setToolTip(i18n.t("float.tip.engine"))
         # 引擎名较长（含自定义引擎）时不压缩，由 _ensure_min_width 负责加宽窗口
@@ -664,11 +755,15 @@ class FloatWindow(QWidget):
         title_bar.addWidget(self._lang_badge)
         title_bar.addWidget(self._lang_btn)
         title_bar.addWidget(self._emoji_btn)
+        title_bar.addWidget(self._voice_btn)
+        title_bar.addWidget(self._voice_countdown)
+        title_bar.addWidget(self._clear_btn)
+        title_bar.addWidget(self._restore_btn)
         title_bar.addStretch(1)
-        title_bar.addWidget(self._pin_btn)
-        title_bar.addWidget(self._collapse_btn)
         title_bar.addWidget(self._engine_combo)
         title_bar.addWidget(self._history_btn)
+        title_bar.addWidget(self._pin_btn)
+        title_bar.addWidget(self._collapse_btn)
         title_bar.addWidget(self._menu_btn)
         title_bar.addWidget(self._close_btn)
         self._title_bar = title_bar
@@ -747,25 +842,47 @@ class FloatWindow(QWidget):
         line_h = max(12, self._input_edit.fontMetrics().lineSpacing())
         return int(line_h * _MAX_LINES) + _DOC_MARGIN + _EDIT_CHROME
 
+    def _doc_height(self, edit: Any, fallback_width: int) -> int:
+        """按控件当前视口宽度计算其文档排版后的像素高度（用于行数自适应）。
+
+        Args:
+            edit: 文本控件（QTextEdit / QTextBrowser）。
+            fallback_width: 尚未完成首次布局时的估算可用宽度。
+
+        Returns:
+            文档高度（像素，向上取整）。
+        """
+        doc = edit.document()
+        tw = edit.viewport().width()
+        if tw < 80:
+            # 尚未完成首次布局：按窗口宽度估算单栏可用宽度
+            tw = max(120, (self.width() - 2 * _RESIZE_MARGIN - 28 - 4) // 2 - 18)
+        doc.setTextWidth(tw)
+        return int(math.ceil(doc.size().height()))
+
     def _fit_body(self) -> None:
-        """按输入文字行数调整输入区高度（2~8 行），并让窗口高度随之伸缩。
+        """按输入与译文两边的内容行数调整主体高度（2~8 行），并让窗口高度随之伸缩。
+
+        输入框与译文预览区各自按自己的文档高度计算所需行数，取两者较大值；
+        两边都额外保留一行空余（避免文字贴着底边），所以「1 行文字」也占 2 行高度。
 
         - 普通模式：行数增减都会实时跟随（增高 / 回落）；
         - 用户手动拖过高度后（``_manual_height``）：只增高不回落，直到下次 ``activate`` 复位。
         """
         if self._collapsed or self._body is None or self._input_edit is None:
             return
-        edit = self._input_edit
-        doc = edit.document()
-        tw = edit.viewport().width()
-        if tw < 80:
-            # 尚未完成首次布局：按窗口宽度估算输入框可用宽度
-            tw = max(120, (self.width() - 2 * _RESIZE_MARGIN - 28 - 4) // 2 - 18)
-        doc.setTextWidth(tw)
-        doc_h = int(math.ceil(doc.size().height()))
+        line_h = max(12, self._input_edit.fontMetrics().lineSpacing())
         min_body = self._min_body_height()
         max_body = self._max_body_height()
-        content_body = max(min_body, min(doc_h + _EDIT_CHROME, max_body))
+        # 输入侧：文档高度 + 控件内边距 + 一行空余
+        in_doc_h = self._doc_height(self._input_edit, 0)
+        in_need = in_doc_h + _EDIT_CHROME + line_h
+        # 译文侧：QTextBrowser 与输入框共用同一套 QSS（padding / border 一致）
+        out_doc_h = 0
+        if self._preview is not None:
+            out_doc_h = self._doc_height(self._preview, 0)
+        out_need = out_doc_h + _EDIT_CHROME + line_h if out_doc_h > 0 else 0
+        content_body = max(min_body, min(max(in_need, out_need), max_body))
         if self._manual_height:
             if content_body <= self._body_h:
                 return
@@ -870,8 +987,16 @@ class FloatWindow(QWidget):
 
     def _ensure_min_width(self) -> None:
         """动态调整最小宽度：文案变长（如切到英文界面 / 更长的语言名）时自动加宽，变短时收回。"""
-        # 引擎下拉框按当前最长选项定宽（自定义引擎名可能很长）
-        self._engine_combo.setMinimumWidth(self._engine_combo.sizeHint().width())
+        # 引擎下拉框按当前最长引擎名定宽（自定义引擎名可能很长）；
+        # 底部「＋ 自定义翻译引擎…」入口不计入宽度，避免闭合状态下拉框被撑得过宽。
+        metrics = QFontMetrics(self._engine_combo.font())
+        widest = 0
+        for index in range(self._engine_combo.count()):
+            key = str(self._engine_combo.itemData(index) or "")
+            if key == _CUSTOM_ENGINE_ITEM:
+                continue
+            widest = max(widest, metrics.horizontalAdvance(_engine_item_text(key)))
+        self._engine_combo.setMinimumWidth(max(64, widest + 44))
         self._title_bar.invalidate()
         min_w = self._min_window_width()
         width = self.width()
@@ -930,16 +1055,22 @@ class FloatWindow(QWidget):
         self.set_collapsed(not self._collapsed)
 
     def set_pinned(self, pinned: bool) -> None:
-        """钉住（始终置顶）开关：写回 config["window"]["pinned"] 并应用窗口标志。
+        """钉住开关：始终置顶 + 锁定窗口位置与大小（不能再拖动或缩放）。
+
+        切换时不会清空已输入的文本（``_apply_window_flags`` 会屏蔽 Qt 重设窗口标志时的隐藏事件）。
 
         Args:
-            pinned: True 始终置顶；False 允许被其他窗口盖住。
+            pinned: True 置顶并锁定位置；False 允许被其他窗口盖住、可拖动与缩放。
         """
         pinned = bool(pinned)
         self._pin_btn.setChecked(pinned)
         if pinned == self._pinned:
+            self._update_pin_tooltip()
             return
         self._pinned = pinned
+        # 钉住时立即结束进行中的拖动 / 缩放
+        self._drag_offset = None
+        self._resize_edges = 0
         window_cfg = self._cfg.get("window")
         if not isinstance(window_cfg, dict):
             window_cfg = {}
@@ -949,15 +1080,33 @@ class FloatWindow(QWidget):
             config.save_config(self._cfg)
         except Exception:  # noqa: BLE001 - 保存失败不影响本次切换
             pass
+        self._update_pin_tooltip()
         self._apply_window_flags()
 
+    def _update_pin_tooltip(self) -> None:
+        """按当前钉住状态刷新图钉按钮的悬停提示。"""
+        button = getattr(self, "_pin_btn", None)
+        if button is None:
+            return
+        button.setToolTip(
+            i18n.t("float.tip.pinned") if self._pinned else i18n.t("float.tip.pin")
+        )
+
     def is_pinned(self) -> bool:
-        """当前是否钉住（始终置顶）。
+        """当前是否钉住（置顶并锁定位置与大小）。
 
         Returns:
             钉住返回 True。
         """
         return self._pinned
+
+    def target_window(self) -> int:
+        """返回上屏目标窗口句柄（最近一次 activate 时记录的前台窗口）。
+
+        Returns:
+            目标窗口 HWND；未知时为 0。
+        """
+        return self._target_hwnd
 
     def is_collapsed(self) -> bool:
         """当前是否已收起为标题栏。
@@ -991,6 +1140,9 @@ class FloatWindow(QWidget):
         Returns:
             边标记位组合（_EDGE_LEFT / RIGHT / TOP / BOTTOM），0 表示不在边上。
         """
+        if self._pinned:
+            # 钉住 = 锁定位置与大小：不响应边框 / 四角缩放
+            return 0
         x, y = pos.x(), pos.y()
         w, h = self.width(), self.height()
         m = _RESIZE_MARGIN
@@ -1071,7 +1223,7 @@ class FloatWindow(QWidget):
 
     # -- 对外接口 ---------------------------------------------------------
     def activate(self, target_hwnd: int = 0) -> None:
-        """清空内容、复位为紧凑高度、定位到鼠标附近并显示浮窗。
+        """清空内容（当前文本自动存入「恢复」栈）、复位为紧凑高度、定位到鼠标附近并显示浮窗。
 
         Args:
             target_hwnd: 上屏时要恢复焦点的目标窗口句柄。
@@ -1079,17 +1231,11 @@ class FloatWindow(QWidget):
         if self._voice_state != "idle":
             self.cancel_voice()
         self._target_hwnd = int(target_hwnd or 0)
-        self._generation += 1
-        self._debounce.stop()
-        self._translated_text = ""
         self._manual_height = False
         if self._collapsed:
             self.set_collapsed(False)
 
-        self._input_edit.blockSignals(True)
-        self._input_edit.clear()
-        self._input_edit.blockSignals(False)
-        self._preview.clear()
+        self._reset_content(remember=True)
         self._fit_body()
 
         if not self._hint_shown:
@@ -1144,11 +1290,18 @@ class FloatWindow(QWidget):
             menu_glass.refresh_style(self._lang_menu, self._theme)
         self._refresh_icon("globe", "globe")
         self._refresh_icon("emoji", "emoji")
+        self._refresh_icon("voice", "mic")
+        self._refresh_icon("clear", "clear")
+        self._refresh_icon("restore", "restore")
         self._refresh_icon("pin", "pin")
         self._refresh_icon("chevron", "chevron_down" if self._collapsed else "chevron_up")
         self._refresh_icon("history", "history")
         self._refresh_icon("menu", "menu")
         self._refresh_icon("close", "close")
+        # 倒计时徽标宽度按当前字体固定为「00:00」宽，避免每秒跳动导致标题栏抖动
+        if hasattr(self, "_voice_countdown"):
+            metrics = QFontMetrics(self._voice_countdown.font())
+            self._voice_countdown.setFixedWidth(metrics.horizontalAdvance("00:00") + 14)
         if hasattr(self, "_emoji_panel"):
             self._emoji_panel.apply_theme(self._theme)
         self._status.setStyleSheet(
@@ -1338,7 +1491,11 @@ class FloatWindow(QWidget):
         self._lang_badge.setToolTip(i18n.t("float.tip.badge"))
         self._lang_btn.setToolTip(i18n.t("float.tip.lang"))
         self._emoji_btn.setToolTip(i18n.t("float.tip.emoji"))
-        self._pin_btn.setToolTip(i18n.t("float.tip.pin"))
+        self._voice_btn.setToolTip(self._voice_tooltip())
+        self._voice_countdown.setToolTip(i18n.t("voice.countdown.tip", remaining="", max=""))
+        self._clear_btn.setToolTip(i18n.t("float.tip.clear"))
+        self._update_pin_tooltip()
+        self._update_restore_tooltip()
         self._history_btn.setToolTip(i18n.t("float.tip.history"))
         self._menu_btn.setToolTip(i18n.t("float.tip.menu"))
         self._collapse_btn.setToolTip(
@@ -1349,9 +1506,7 @@ class FloatWindow(QWidget):
             self._hint_label.setText(i18n.t("voice.hint", key=self._voice_hotkey_label()))
         else:
             self._hint_label.setText(i18n.t("float.hint"))
-        for index in range(self._engine_combo.count()):
-            key = str(self._engine_combo.itemData(index) or "")
-            self._engine_combo.setItemText(index, _engine_item_text(key))
+        self._populate_engine_combo(self._current_engine_key())
         self._lang_src_menu.setTitle(i18n.t("menu.src_lang"))
         self._lang_tgt_menu.setTitle(i18n.t("menu.tgt_lang"))
         for code, action in self._src_actions.items():
@@ -1418,6 +1573,9 @@ class FloatWindow(QWidget):
         text = str(entry.get("text", "") or "")
         if not text.strip():
             return
+        existing = self._input_edit.toPlainText()
+        if existing.strip() and existing != text:
+            self._remember_text(existing)
         src = str(entry.get("src", "") or "")
         tgt = str(entry.get("tgt", "") or "")
         if (
@@ -1429,9 +1587,130 @@ class FloatWindow(QWidget):
             self.set_language_pair(src, tgt)
         self._debounce.stop()
         self._input_edit.setPlainText(text)
+        self._move_cursor_to_end()
         self._fit_body()
         self._debounce.stop()
         self._start_translate(text)
+
+    # -- 清空 / 恢复（最近文本栈） ------------------------------------------
+    def _reset_content(self, remember: bool = True) -> None:
+        """清空输入框、预览与在途翻译；``remember`` 为 True 时先把当前文本存入恢复栈。
+
+        Args:
+            remember: 是否把清空前的输入文本记入「恢复」栈。
+        """
+        text = self._input_edit.toPlainText()
+        if remember and text.strip():
+            self._remember_text(text)
+        self._generation += 1
+        self._debounce.stop()
+        self._inflight = False
+        self._translated_text = ""
+        self._voice_auto_send = False
+        self._input_edit.blockSignals(True)
+        self._input_edit.clear()
+        self._input_edit.blockSignals(False)
+        self._preview.clear()
+        self._fit_body()
+
+    def _remember_text(self, text: str) -> None:
+        """把一段输入文本存入恢复栈（去重置顶，最多保留最近 ``_RESTORE_LIMIT`` 条）。
+
+        Args:
+            text: 输入框里的原始文本。
+        """
+        if not text or not text.strip():
+            return
+        if text in self._recent_texts:
+            self._recent_texts.remove(text)
+        self._recent_texts.append(text)
+        if len(self._recent_texts) > _RESTORE_LIMIT:
+            del self._recent_texts[: len(self._recent_texts) - _RESTORE_LIMIT]
+        self._restore_index = len(self._recent_texts)
+        self._update_restore_tooltip()
+
+    def _move_cursor_to_end(self) -> None:
+        """把输入框光标移到文本末尾（恢复 / 历史回填 / 语音识别后继续输入）。"""
+        cursor = self._input_edit.textCursor()
+        cursor.movePosition(QTextCursor.MoveOperation.End)
+        self._input_edit.setTextCursor(cursor)
+
+    def recent_texts(self) -> list:
+        """返回「恢复」栈中的文本（旧 → 新）。"""
+        return list(self._recent_texts)
+
+    def clear_input(self) -> bool:
+        """「清空」按钮：清空输入区与预览，清空前的文本自动存入恢复栈。
+
+        Returns:
+            确实清空了文本返回 True；输入框本来就是空的返回 False。
+        """
+        text = self._input_edit.toPlainText()
+        if not text:
+            return False
+        self._remember_text(text)
+        self._reset_content(remember=False)
+        self._fit_body()
+        self._set_status(i18n.t("float.status.cleared"))
+        self._input_edit.setFocus()
+        return True
+
+    def restore_recent(self) -> bool:
+        """「恢复」按钮：按输入顺序恢复最近 10 条文本中的上一条（可连续点击循环）。
+
+        当前输入若不在恢复栈中会先存档，保证来回切换不丢内容；栈空时状态栏提示去
+        「历史记录」查看更早的记录。
+
+        Returns:
+            恢复成功返回 True；没有可恢复文本返回 False。
+        """
+        if not self._recent_texts:
+            self._set_status(i18n.t("float.status.restore_empty"))
+            return False
+        current = self._input_edit.toPlainText()
+        if current.strip() and current not in self._recent_texts:
+            self._remember_text(current)
+            # 当前文本刚作为最新一条入栈，从它前面一条开始恢复
+            self._restore_index = len(self._recent_texts) - 1
+        if self._restore_index > len(self._recent_texts):
+            self._restore_index = len(self._recent_texts)
+        if self._restore_index <= 0:
+            self._restore_index = len(self._recent_texts)
+        self._restore_index -= 1
+        target = self._recent_texts[self._restore_index]
+        # 跳过与当前完全相同的条目（最多绕一圈）
+        for _ in range(len(self._recent_texts)):
+            if target != current:
+                break
+            if self._restore_index == 0:
+                self._restore_index = len(self._recent_texts)
+            self._restore_index -= 1
+            target = self._recent_texts[self._restore_index]
+        self._debounce.stop()
+        self._input_edit.blockSignals(True)
+        self._input_edit.setPlainText(target)
+        self._input_edit.blockSignals(False)
+        self._move_cursor_to_end()
+        self._fit_body()
+        self._update_restore_tooltip()
+        self._set_status(i18n.t("float.status.restored"))
+        if target.strip():
+            self._start_translate(target)
+        else:
+            self._preview.clear()
+        self._input_edit.setFocus()
+        return True
+
+    def _update_restore_tooltip(self) -> None:
+        """按恢复栈当前条数刷新「恢复」按钮的悬停提示。"""
+        button = getattr(self, "_restore_btn", None)
+        if button is None:
+            return
+        count = len(self._recent_texts)
+        if count:
+            button.setToolTip(i18n.t("float.tip.restore_count", n=count))
+        else:
+            button.setToolTip(i18n.t("float.tip.restore_empty"))
 
     # -- 内部逻辑 ---------------------------------------------------------
     def _current_engine_key(self) -> str:
@@ -1488,6 +1767,7 @@ class FloatWindow(QWidget):
             self._inflight = False
             self._translated_text = ""
             self._preview.clear()
+            self._fit_body()
             self._set_status(i18n.t("float.status.ready"))
             return
         self._start_translate(text)
@@ -1509,6 +1789,7 @@ class FloatWindow(QWidget):
             self._translated_text = text
             self._preview.setPlainText(text)
             self._apply_text_direction()
+            self._fit_body()
             self._set_status(i18n.t("float.status.same_lang"))
             if self._voice_auto_send:
                 # 语音输入且源/目标语言相同：无需翻译，直接按自动发送设置上屏
@@ -1574,6 +1855,7 @@ class FloatWindow(QWidget):
             self._translated_text = result.text
             self._preview.setPlainText(result.text)
             self._apply_text_direction()
+            self._fit_body()
         self._set_status(
             "%s · %.1fs" % (result.engine_label, result.elapsed_ms / 1000.0)
         )
@@ -1614,17 +1896,61 @@ class FloatWindow(QWidget):
             self._translated_text = ""
             self._voice_auto_send = False
             self._preview.clear()
+            self._fit_body()
             self._set_status(i18n.t("float.status.failed", error=error), error=True)
             return
         self._show_result(result)  # type: ignore[arg-type]
 
+    def _populate_engine_combo(self, select_key: Optional[str] = None) -> None:
+        """重建引擎下拉框：全部引擎（按注册顺序）+ 分隔线 + 底部「自定义翻译引擎…」入口。
+
+        Args:
+            select_key: 需要选中的引擎 key；不在列表里时回退到 ``auto``。
+        """
+        combo = self._engine_combo
+        combo.blockSignals(True)
+        try:
+            combo.clear()
+            for key in engines.ENGINE_LABELS:
+                combo.addItem(_engine_item_text(key), key)
+            combo.insertSeparator(combo.count())
+            combo.addItem(_engine_item_text(_CUSTOM_ENGINE_ITEM), _CUSTOM_ENGINE_ITEM)
+            target = str(select_key or "auto")
+            index = combo.findData(target)
+            if index < 0:
+                index = combo.findData("auto")
+            if index < 0 and combo.count() > 0:
+                index = 0
+            combo.setCurrentIndex(index)
+        finally:
+            combo.blockSignals(False)
+
+    def refresh_engines(self, select_key: Optional[str] = None) -> None:
+        """自定义引擎增删改后刷新下拉框（主程序调用），必要时同步当前引擎并重译。
+
+        Args:
+            select_key: 要选中的引擎 key；None 时保留当前选中项（若已不存在则回退 auto）。
+        """
+        current = str(select_key or self._current_engine_key() or "auto")
+        if current != "auto" and current not in engines.ENGINES:
+            current = "auto"
+        self._populate_engine_combo(current)
+        self._ensure_min_width()
+        self._fit_body()
+
     def _on_engine_changed(self, _index: int) -> None:
         """引擎下拉切换：写回配置并用新引擎重译当前文本。
+
+        选中底部「＋ 自定义翻译引擎…」时恢复原引擎并发出信号，由主程序打开管理对话框。
 
         Args:
             _index: 下拉框新索引（未使用）。
         """
         engine_key = self._current_engine_key()
+        if engine_key == _CUSTOM_ENGINE_ITEM:
+            self._populate_engine_combo(str(self._cfg.get("engine", "auto") or "auto"))
+            self.custom_engine_requested.emit()
+            return
         self._cfg["engine"] = engine_key
         try:
             config.save_config(self._cfg)
@@ -1698,6 +2024,85 @@ class FloatWindow(QWidget):
         """读取配置里的语音输入热键（用于状态栏提示）。"""
         return str(self._cfg.get("voice_hotkey", "F10") or "F10")
 
+    def _voice_tooltip(self) -> str:
+        """麦克风按钮的悬停提示（空闲显示「语音输入（F10）」，录音中显示「结束录音并识别（F10）」）。"""
+        key = self._voice_hotkey_label()
+        if self._voice_state == "recording":
+            return i18n.t("float.tip.voice_stop", key=key)
+        return i18n.t("float.tip.voice", key=key)
+
+    def _sync_voice_button(self) -> None:
+        """按当前语音状态同步麦克风按钮的高亮（录音中为勾选态）与悬停提示。"""
+        button = getattr(self, "_voice_btn", None)
+        if button is None:
+            return
+        blocked = button.blockSignals(True)
+        try:
+            button.setChecked(self._voice_state == "recording")
+        finally:
+            button.blockSignals(blocked)
+        button.setToolTip(self._voice_tooltip())
+
+    def _on_voice_clicked(self) -> None:
+        """标题栏麦克风按钮：空闲时开始录音，录音中结束并识别（识别中忽略）。"""
+        if self._voice_state == "recognizing":
+            self._sync_voice_button()
+            return
+        self.toggle_voice(0)
+        self._sync_voice_button()
+
+    def _show_voice_countdown(self, remaining: int, max_seconds: int) -> None:
+        """在麦克风旁显示剩余时间倒计时徽标（录音中）。
+
+        Args:
+            remaining: 剩余秒数。
+            max_seconds: 最长录音秒数（用于悬停提示）。
+        """
+        label = getattr(self, "_voice_countdown", None)
+        if label is None:
+            return
+        was_visible = label.isVisible()
+        label.setText(self._fmt_seconds(remaining))
+        label.setToolTip(
+            i18n.t(
+                "voice.countdown.tip",
+                remaining=self._fmt_seconds(remaining),
+                max=self._fmt_seconds(max_seconds),
+            )
+        )
+        if not was_visible:
+            label.setVisible(True)
+            self._ensure_min_width()
+
+    def _hide_voice_countdown(self) -> None:
+        """隐藏麦克风旁的倒计时徽标（停止录音 / 取消 / 识别完成）。"""
+        label = getattr(self, "_voice_countdown", None)
+        if label is None or not label.isVisible():
+            return
+        label.setVisible(False)
+        self._ensure_min_width()
+
+    @staticmethod
+    def _merge_dictation(existing: str, recognized: str) -> str:
+        """把语音识别文本接到已有输入后面（已有内容时追加，不覆盖用户已输入的文字）。
+
+        Args:
+            existing: 输入框原有文本。
+            recognized: 本次识别出的文本。
+
+        Returns:
+            合并后的文本（中英文混排时在需要处补一个空格）。
+        """
+        if not existing.strip():
+            return recognized
+        if not recognized:
+            return existing
+        last = existing[-1]
+        first = recognized[0]
+        if last.isalnum() and first.isalnum() and (last.isascii() or first.isascii()):
+            return existing + " " + recognized
+        return existing + recognized
+
     @staticmethod
     def _fmt_seconds(seconds: float) -> str:
         """把秒数格式化为 ``m:ss``。"""
@@ -1732,6 +2137,7 @@ class FloatWindow(QWidget):
             if not self.isVisible():
                 self.activate(target_hwnd)
             self._set_status(i18n.t("voice.err.not_configured"), error=True)
+            self.voice_setup_requested.emit()
             return False
         if not self.isVisible() or target_hwnd:
             self.activate(target_hwnd)
@@ -1742,18 +2148,20 @@ class FloatWindow(QWidget):
             recorder.start(max_seconds=max_seconds)
         except speech.SpeechError as exc:
             self._set_status(str(exc), error=True)
+            self.mic_error_occurred.emit(str(exc))
             return False
         self._recorder = recorder
         self._voice_max_seconds = int(max_seconds)
         self._voice_state = "recording"
         self._voice_auto_send = False
         self._hint_label.setText(i18n.t("voice.hint", key=self._voice_hotkey_label()))
+        self._sync_voice_button()
         self._voice_timer.start()
         self._tick_voice()
         return True
 
     def _tick_voice(self) -> None:
-        """录音计时刷新：更新状态栏计时；达到语音引擎上限时自动结束并识别。"""
+        """录音计时刷新：显示剩余时间倒计时；达到语音引擎上限时自动结束并识别。"""
         if self._voice_state != "recording" or self._recorder is None:
             self._voice_timer.stop()
             return
@@ -1762,10 +2170,12 @@ class FloatWindow(QWidget):
         if elapsed >= max_seconds:
             self.stop_voice()
             return
+        remaining = max(0, int(math.ceil(max_seconds - elapsed - 1e-9)))
+        self._show_voice_countdown(remaining, max_seconds)
         self._set_status(
             i18n.t(
                 "voice.status.recording",
-                elapsed=self._fmt_seconds(elapsed),
+                remaining=self._fmt_seconds(remaining),
                 max=self._fmt_seconds(max_seconds),
                 key=self._voice_hotkey_label(),
             )
@@ -1776,9 +2186,11 @@ class FloatWindow(QWidget):
         if self._voice_state != "recording":
             return
         self._voice_timer.stop()
+        self._hide_voice_countdown()
         recorder = self._recorder
         self._recorder = None
         self._voice_state = "idle"
+        self._sync_voice_button()
         wav = b""
         if recorder is not None:
             try:
@@ -1820,6 +2232,8 @@ class FloatWindow(QWidget):
         if self._voice_state != "recognizing":
             return
         self._voice_state = "idle"
+        self._hide_voice_countdown()
+        self._sync_voice_button()
         if error:
             self._set_status(error, error=True)
             return
@@ -1827,12 +2241,18 @@ class FloatWindow(QWidget):
         if not text:
             self._set_status(i18n.t("voice.err.empty"), error=True)
             return
+        # 已有输入（例如先打字再点麦克风）时不覆盖：把识别结果追加在后面
+        existing = self._input_edit.toPlainText()
+        if existing.strip():
+            self._remember_text(existing)
+        combined = self._merge_dictation(existing, text)
         self._debounce.stop()
-        self._input_edit.setPlainText(text)
+        self._input_edit.setPlainText(combined)
+        self._move_cursor_to_end()
         self._fit_body()
         self._debounce.stop()
         self._voice_auto_send = bool(self._cfg.get("auto_send", True))
-        self._start_translate(text)
+        self._start_translate(combined)
 
     def cancel_voice(self) -> None:
         """取消进行中的语音输入（录音丢弃 / 识别结果作废），状态复位为就绪。"""
@@ -1849,6 +2269,8 @@ class FloatWindow(QWidget):
             self._voice_generation += 1
         self._voice_state = "idle"
         self._voice_auto_send = False
+        self._hide_voice_countdown()
+        self._sync_voice_button()
         self._restore_hint()
         self._set_status(i18n.t("float.status.ready"))
 
@@ -1921,17 +2343,18 @@ class FloatWindow(QWidget):
         """
         if event.button() == Qt.MouseButton.LeftButton:
             pos = event.position().toPoint()
-            edges = self._edges_at(pos)
-            if edges:
-                self._resize_edges = edges
-                self._resize_origin = event.globalPosition().toPoint()
-                self._resize_geom = self.geometry()
-                event.accept()
-                return
-            if pos.y() <= _DRAG_HEIGHT:
-                self._drag_offset = event.globalPosition().toPoint() - self.frameGeometry().topLeft()
-                event.accept()
-                return
+            if not self._pinned:
+                edges = self._edges_at(pos)
+                if edges:
+                    self._resize_edges = edges
+                    self._resize_origin = event.globalPosition().toPoint()
+                    self._resize_geom = self.geometry()
+                    event.accept()
+                    return
+                if pos.y() <= _DRAG_HEIGHT:
+                    self._drag_offset = event.globalPosition().toPoint() - self.frameGeometry().topLeft()
+                    event.accept()
+                    return
         super().mousePressEvent(event)
 
     def mouseMoveEvent(self, event) -> None:
@@ -1989,19 +2412,18 @@ class FloatWindow(QWidget):
             self._suppress_resize = False
 
     def hideEvent(self, event) -> None:
-        """隐藏时停掉防抖计时器、作废在途结果并清空文本（省内存）。
+        """隐藏时停掉防抖计时器、作废在途结果并把当前文本存入恢复栈后清空（省内存）。
+
+        切换窗口标志（钉住）时 Qt 会先隐藏再显示窗口：``_suppress_hide_reset`` 为 True
+        时跳过清理，保证输入文本不受影响。
 
         Args:
             event: 隐藏事件。
         """
+        if self._suppress_hide_reset:
+            super().hideEvent(event)
+            return
         if self._voice_state != "idle":
             self.cancel_voice()
-        self._debounce.stop()
-        self._generation += 1
-        self._inflight = False
-        self._input_edit.blockSignals(True)
-        self._input_edit.clear()
-        self._input_edit.blockSignals(False)
-        self._preview.clear()
-        self._translated_text = ""
+        self._reset_content(remember=True)
         super().hideEvent(event)

@@ -4,7 +4,7 @@
 
 做法：在当前用户的「启动」文件夹创建 / 删除一个快捷方式::
 
-    %APPDATA%\\Microsoft\\Windows\\Start Menu\\Programs\\Startup\\CC输入法.lnk
+    %APPDATA%\\Microsoft\\Windows\\Start Menu\\Programs\\Startup\\DeltosInput.lnk
 
 - **源码运行**：目标 ``pythonw.exe "main.py"``，工作目录 = 代码目录；
 - **绿色版（PyInstaller frozen）**：目标 = 绿色版 exe 自身（无参数），工作目录 = exe 所在目录。
@@ -23,7 +23,7 @@ from typing import Optional
 import i18n
 
 #: 快捷方式文件名（不含扩展名），同时也是快捷方式显示名
-VALUE_NAME = "CC输入法"
+VALUE_NAME = "DeltosInput"
 #: CSIDL_STARTUP：当前用户的「启动」文件夹
 _CSIDL_STARTUP = 0x7
 
@@ -67,7 +67,7 @@ def build_command() -> str:
 
     Returns:
         源码运行时形如 ``"<pythonw.exe>" "<main.py>"``；
-        绿色版（frozen）时形如 ``"<CC输入法.exe>"``。
+        绿色版（frozen）时形如 ``"<DeltosInput.exe>"``。
     """
     if _is_frozen():
         return '"%s"' % sys.executable
@@ -111,7 +111,7 @@ def shortcut_path() -> str:
     """返回自启动快捷方式的完整路径。
 
     Returns:
-        ``<启动文件夹>\\CC输入法.lnk``。
+        ``<启动文件夹>\\DeltosInput.lnk``。
     """
     return os.path.join(startup_dir(), VALUE_NAME + ".lnk")
 
@@ -156,12 +156,12 @@ def _icon_file() -> str:
         exe_dir = os.path.dirname(os.path.abspath(sys.executable))
         meipass = getattr(sys, "_MEIPASS", "")
         if meipass:
-            candidates.append(os.path.join(meipass, "assets", "cc.ico"))
-        candidates.append(os.path.join(exe_dir, "assets", "cc.ico"))
-        candidates.append(os.path.join(exe_dir, "_internal", "assets", "cc.ico"))
+            candidates.append(os.path.join(meipass, "assets", "deltos.ico"))
+        candidates.append(os.path.join(exe_dir, "assets", "deltos.ico"))
+        candidates.append(os.path.join(exe_dir, "_internal", "assets", "deltos.ico"))
     else:
         candidates.append(
-            os.path.join(os.path.dirname(os.path.abspath(__file__)), "assets", "cc.ico")
+            os.path.join(os.path.dirname(os.path.abspath(__file__)), "assets", "deltos.ico")
         )
     for path in candidates:
         if path and os.path.isfile(path):
@@ -173,7 +173,7 @@ def is_enabled() -> bool:
     """查询当前是否已开启开机自启动。
 
     Returns:
-        启动文件夹里存在 ``CC输入法.lnk`` 时返回 True。
+        启动文件夹里存在 ``DeltosInput.lnk`` 时返回 True。
     """
     return os.path.isfile(shortcut_path())
 

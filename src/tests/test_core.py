@@ -464,8 +464,8 @@ def test_autostart_no_registry():
 
 
 def test_autostart_value_name(fake_startup):
-    assert autostart.VALUE_NAME == "CC输入法"
-    assert autostart.shortcut_path() == str(fake_startup / "CC输入法.lnk")
+    assert autostart.VALUE_NAME == "DeltosInput"
+    assert autostart.shortcut_path() == str(fake_startup / "DeltosInput.lnk")
 
 
 def test_autostart_disabled_by_default(fake_startup):
@@ -475,7 +475,7 @@ def test_autostart_disabled_by_default(fake_startup):
 
 def test_autostart_enable_then_disable(fake_startup):
     assert autostart.enable() is True
-    link = fake_startup / "CC输入法.lnk"
+    link = fake_startup / "DeltosInput.lnk"
     assert link.is_file()
     assert link.stat().st_size > 0
     assert autostart.is_enabled() is True
@@ -502,13 +502,13 @@ def test_autostart_set_enabled_switches(fake_startup):
 def test_autostart_enable_overwrites_existing(fake_startup):
     assert autostart.enable() is True
     assert autostart.enable() is True
-    assert (fake_startup / "CC输入法.lnk").is_file()
+    assert (fake_startup / "DeltosInput.lnk").is_file()
     assert autostart.is_enabled() is True
 
 
 def test_autostart_frozen_targets_exe(monkeypatch, tmp_path):
     """绿色版（frozen）时自启动目标为 exe 自身，无参数、工作目录为 exe 所在目录。"""
-    exe = tmp_path / "CC输入法.exe"
+    exe = tmp_path / "DeltosInput.exe"
     monkeypatch.setattr(autostart, "_is_frozen", lambda: True)
     monkeypatch.setattr(autostart.sys, "executable", str(exe))
     assert autostart.build_command() == '"%s"' % exe
@@ -531,7 +531,7 @@ def test_shortcut_sanitize_name():
 
     assert shortcut.sanitize_name("CC翻译") == "CC翻译"
     assert shortcut.sanitize_name("CC翻译.lnk") == "CC翻译"
-    assert shortcut.sanitize_name("  CC 输入法  ") == "CC 输入法"
+    assert shortcut.sanitize_name("  DeltosInput  ") == "DeltosInput"
     assert shortcut.sanitize_name('a<b>c:d"e/f\\g|h?i*j') == "abcdefghij"
     assert shortcut.sanitize_name("") == shortcut.DEFAULT_NAME
     assert shortcut.sanitize_name(None) == shortcut.DEFAULT_NAME
@@ -542,7 +542,7 @@ def test_shortcut_sanitize_name():
 def test_shortcut_create_lnk_default_and_custom(tmp_path):
     import shortcut
 
-    target = tmp_path / "CC输入法.exe"
+    target = tmp_path / "DeltosInput.exe"
     target.write_bytes(b"MZ")
     lnk = shortcut.create_desktop_lnk(
         name="CC翻译",
@@ -554,9 +554,9 @@ def test_shortcut_create_lnk_default_and_custom(tmp_path):
     assert pathlib.Path(lnk).name == "CC翻译.lnk"
     assert pathlib.Path(lnk).stat().st_size > 0
 
-    # 默认名称 = CC输入法.lnk
+    # 默认名称 = DeltosInput.lnk
     default_lnk = shortcut.create_desktop_lnk(target=str(target), directory=str(tmp_path / "out"))
-    assert pathlib.Path(default_lnk).name == "CC输入法.lnk"
+    assert pathlib.Path(default_lnk).name == "DeltosInput.lnk"
 
 
 def test_shortcut_create_lnk_rejects_missing_target(tmp_path):
@@ -577,18 +577,18 @@ def test_shortcut_app_spec_source_mode():
     assert spec["target"].lower().endswith(".exe")
     assert "main.py" in spec["arguments"]
     assert pathlib.Path(spec["work_dir"]) == CODE_DIR
-    assert spec["icon_file"].endswith("cc.ico")
+    assert spec["icon_file"].endswith("deltos.ico")
 
 
 def test_shortcut_app_spec_frozen_uses_exe_embedded_icon(tmp_path, monkeypatch):
-    """绿色版（frozen）：快捷方式图标留空 = 用 exe 自带内嵌图标，不再指向 _internal/assets/cc.ico。"""
+    """绿色版（frozen）：快捷方式图标留空 = 用 exe 自带内嵌图标，不再指向 _internal/assets/deltos.ico。"""
     import shortcut
 
-    exe_dir = tmp_path / "CC输入法"
+    exe_dir = tmp_path / "DeltosInput"
     (exe_dir / "_internal" / "assets").mkdir(parents=True)
-    exe = exe_dir / "CC输入法.exe"
+    exe = exe_dir / "DeltosInput.exe"
     exe.write_bytes(b"MZ")
-    (exe_dir / "_internal" / "assets" / "cc.ico").write_bytes(b"\x00\x00\x01\x00")
+    (exe_dir / "_internal" / "assets" / "deltos.ico").write_bytes(b"\x00\x00\x01\x00")
 
     monkeypatch.setattr(shortcut.sys, "frozen", True, raising=False)
     monkeypatch.setattr(shortcut.sys, "executable", str(exe))
@@ -600,7 +600,7 @@ def test_shortcut_app_spec_frozen_uses_exe_embedded_icon(tmp_path, monkeypatch):
 
     # 生成的 .lnk 不应写入独立图标路径（否则图标被 Windows 缓存在那个 .ico 上，换 logo 后仍是旧图）
     lnk = shortcut.create_desktop_lnk(
-        name="CC输入法",
+        name="DeltosInput",
         target=spec["target"],
         arguments=spec["arguments"],
         work_dir=spec["work_dir"],
@@ -617,7 +617,7 @@ def test_shortcut_app_spec_frozen_uses_exe_embedded_icon(tmp_path, monkeypatch):
 def test_create_desktop_shortcut_script_defaults_to_green_exe(tmp_path):
     """不带参数（只给 --dir 到临时目录）时，默认就是「当前这个快捷方式」：指向绿色版 exe。"""
     script = CODE_DIR / "create_shortcut.py"
-    green = CODE_DIR.parent / "dist" / "CC输入法" / "CC输入法.exe"
+    green = CODE_DIR.parent / "dist" / "DeltosInput" / "DeltosInput.exe"
     if not green.is_file():
         pytest.skip("绿色版 exe 尚未构建（先运行 build_green.py 才会执行本用例）：%s" % green)
 
@@ -632,16 +632,16 @@ def test_create_desktop_shortcut_script_defaults_to_green_exe(tmp_path):
         timeout=60,
     )
     assert proc.returncode == 0, proc.stderr
-    lnk = tmp_path / "CC输入法.lnk"
+    lnk = tmp_path / "DeltosInput.lnk"
     assert lnk.is_file() and lnk.stat().st_size > 0
     assert "目标程序：%s" % green in proc.stdout
-    assert "名称：CC输入法" in proc.stdout
+    assert "名称：DeltosInput" in proc.stdout
 
 
 def test_create_desktop_shortcut_script_custom_name_target_icon(tmp_path):
     script = CODE_DIR / "create_shortcut.py"
     out_dir = tmp_path / "shortcuts"
-    icon = CODE_DIR / "assets" / "cc.ico"
+    icon = CODE_DIR / "assets" / "deltos.ico"
     proc = subprocess.run(
         [
             sys.executable,
@@ -723,7 +723,7 @@ def test_create_shortcut_script_prints_utf8_on_non_utf8_console(tmp_path):
 
 
 def test_config_has_shortcut_section():
-    assert config.DEFAULT_CONFIG["shortcut"] == {"name": "CC输入法", "icon": ""}
+    assert config.DEFAULT_CONFIG["shortcut"] == {"name": "DeltosInput", "icon": ""}
 
 
 # ---------------------------------------------------------------------------
@@ -732,14 +732,14 @@ def test_config_has_shortcut_section():
 def test_brand_constants():
     import main as main_module
 
-    assert main_module.APP_NAME == "CC"
+    assert main_module.APP_NAME == "DeltosInput"
     assert main_module.APP_VERSION
-    assert main_module.APP_TITLE == "CC · 边写边译"
-    assert main_module.MUTEX_NAME == "Global\\CC_IME_SingleInstance"
+    assert main_module.APP_TITLE == "DeltosInput · 边写边译"
+    assert main_module.MUTEX_NAME == "Global\\DeltosInput_SingleInstance"
 
 
 def test_engine_and_target_menu_items():
-    assert list(engines.ENGINE_LABELS) == ["auto", "caiyun", "mymemory", "google", "openai"]
+    assert list(engines.ENGINE_LABELS) == ["auto", "caiyun", "mymemory", "google", "mozhi", "openai"]
     assert list(engines.LANGUAGES) == [
         "zh-CN", "zh-TW", "en", "ja", "ko", "ms", "fil", "th", "id", "vi", "fr", "de", "es", "pt",
         "ar", "hi", "tr", "bn",
@@ -749,7 +749,7 @@ def test_engine_and_target_menu_items():
 def test_assets_exist_and_loadable():
     import main as main_module
 
-    for filename in ("cc.ico", "cc_256.png"):
+    for filename in ("deltos.ico", "deltos_256.png"):
         path = pathlib.Path(main_module.ICON_DIR) / filename
         assert path.exists(), "缺少产品图标资源 %s" % path
         assert path.stat().st_size > 0

@@ -1,8 +1,8 @@
 """翻译历史记录对话框（PySide6 实现）。
 
 主菜单 / 浮窗标题栏的「历史记录」入口打开：按时间倒序列出以前翻译过的文本
-（时间 · 语言方向 · 引擎 / 原文 / 译文），支持关键字搜索、填入原文重新翻译、
-复制译文、删除单条与清空全部。
+（时间 · 语言方向 · 引擎 / 原文 / 译文），支持关键字搜索、单击任意记录直接填入
+输入窗口并翻译、复制译文、删除单条与清空全部。
 """
 
 from __future__ import annotations
@@ -10,7 +10,7 @@ from __future__ import annotations
 import time
 from typing import Any, Dict, List, Optional
 
-from PySide6.QtCore import Qt, QTimer
+from PySide6.QtCore import Qt, QTimer, Signal
 from PySide6.QtGui import QGuiApplication
 from PySide6.QtWidgets import (
     QDialog,
@@ -61,7 +61,13 @@ class HistoryDialog(QDialog):
         theme: 界面风格名（决定对话框配色）。
         entries: 初始记录列表；None 时从 ``path``（默认 history.json）读取。
         path: 历史文件路径；None 使用 :func:`history.default_history_path`。
+
+    Signals:
+        entry_activated: 单击某条记录时发出（参数为该条历史记录字典），主程序据此
+            立即把历史文本填入输入窗口并翻译（对话框保持打开，可继续浏览或复制/删除）。
     """
+
+    entry_activated = Signal(object)
 
     def __init__(
         self,
@@ -114,6 +120,7 @@ class HistoryDialog(QDialog):
         self._list.setWordWrap(True)
         self._list.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         self._list.currentRowChanged.connect(self._update_buttons)
+        self._list.itemClicked.connect(self._on_item_clicked)
         self._list.itemDoubleClicked.connect(lambda _item: self.use_selected())
         root.addWidget(self._list, 1)
 
@@ -196,6 +203,33 @@ class HistoryDialog(QDialog):
         self._search.setText(text)
 
     # -- 动作（按钮与测试共用） --------------------------------------------
+    def _on_item_clicked(self, item: Optional[QListWidgetItem]) -> None:
+        """单击列表记录：发出 ``entry_activated``，让主程序立即把该条文本填入输入窗口。
+
+        Args:
+            item: 被点击的列表项；为空时忽略。
+        """
+        if item is None:
+            return
+        data = item.data(Qt.ItemDataRole.UserRole)
+        if isinstance(data, dict):
+            self.entry_activated.emit(data)
+
+    def activate_row(self, row: int) -> bool:
+        """按行号触发「单击填入」（等价于用户点击第 row 行），供自检与测试使用。
+
+        Args:
+            row: 列表行号（从 0 起）。
+
+        Returns:
+            该行存在并已发出信号返回 True。
+        """
+        if not (0 <= row < self._list.count()):
+            return False
+        self._list.setCurrentRow(row)
+        self._on_item_clicked(self._list.item(row))
+        return True
+
     def use_selected(self) -> None:
         """「填入原文」/ 双击：记录选中项并关闭对话框（Accepted）。"""
         entry = self.selected_entry()

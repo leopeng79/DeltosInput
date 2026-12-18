@@ -2,9 +2,9 @@
 
 被两处复用：
 - ``main.py`` 菜单「创建桌面快捷方式」：按当前运行形态（绿色版 exe / 源码 pythonw）建快捷方式，
-  名称与图标可在 ``config.json`` 的 ``shortcut`` 段自定义（默认 ``CC输入法`` + 程序自带图标）；
-- ``create_shortcut.py`` 命令行：默认创建「当前这个快捷方式」（桌面 ``CC输入法.lnk`` →
-  绿色版 ``dist/CC输入法/CC输入法.exe``），可用参数自定义名称 / 目标 / 图标 / 位置。
+  名称与图标可在 ``config.json`` 的 ``shortcut`` 段自定义（默认 ``DeltosInput`` + 程序自带图标）；
+- ``create_shortcut.py`` 命令行：默认创建「当前这个快捷方式」（桌面 ``DeltosInput.lnk`` →
+  绿色版 ``dist/DeltosInput/DeltosInput.exe``），可用参数自定义名称 / 目标 / 图标 / 位置。
 """
 
 from __future__ import annotations
@@ -17,7 +17,7 @@ from typing import Any, Dict, Optional
 import i18n
 
 #: 默认快捷方式名（不含 .lnk）
-DEFAULT_NAME = "CC输入法"
+DEFAULT_NAME = "DeltosInput"
 #: CSIDL_DESKTOPDIRECTORY：当前用户桌面目录
 _CSIDL_DESKTOPDIRECTORY = 0x10
 
@@ -113,9 +113,9 @@ def app_shortcut_spec() -> Dict[str, str]:
     """返回「当前正在运行的这个程序」对应的快捷方式参数。
 
     - 绿色版（frozen）：目标 = exe 自身，无参数，工作目录 = exe 所在目录，图标 = 空（用 exe 自带的
-      内嵌图标：exe 升级换图标后快捷方式自动跟着变，不依赖 `_internal/assets/cc.ico` 这种会被
+      内嵌图标：exe 升级换图标后快捷方式自动跟着变，不依赖 `_internal/assets/deltos.ico` 这种会被
       Windows 图标缓存认成旧图的独立文件路径）；
-    - 源码运行：目标 = ``pythonw.exe``，参数 = ``"main.py"``，工作目录 = 代码目录，图标 = ``assets/cc.ico``。
+    - 源码运行：目标 = ``pythonw.exe``，参数 = ``"main.py"``，工作目录 = 代码目录，图标 = ``assets/deltos.ico``。
 
     Returns:
         ``{"target", "arguments", "work_dir", "icon_file"}``。
@@ -134,7 +134,7 @@ def app_shortcut_spec() -> Dict[str, str]:
     python = sys.executable or "python.exe"
     pythonw = os.path.join(os.path.dirname(python), "pythonw.exe")
     launcher = pythonw if os.path.isfile(pythonw) else python
-    icon = os.path.join(code_dir, "assets", "cc.ico")
+    icon = os.path.join(code_dir, "assets", "deltos.ico")
     return {
         "target": launcher,
         "arguments": '"%s"' % os.path.join(code_dir, "main.py"),

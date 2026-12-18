@@ -143,8 +143,8 @@ def test_float_window_builds_in_english(qapp, gui_cfg):
     window.show()
     qapp.processEvents()
 
-    assert window.windowTitle() == "CC · Write & Translate"
-    assert window._title_label.text() == "CC · Write & Translate"
+    assert window.windowTitle() == "DeltosInput · Write & Translate"
+    assert window._title_label.text() == "DeltosInput · Write & Translate"
     assert window._status.text() == "Ready"
     assert window._hint_label.text().startswith("Enter paste & send")
     assert window._input_edit.placeholderText().startswith("Type Chinese")
@@ -152,8 +152,11 @@ def test_float_window_builds_in_english(qapp, gui_cfg):
     assert window._preview.placeholderText().startswith("Translation appears here")
     assert window._lang_badge.toolTip() == "Swap source / target language"
     assert window._lang_btn.toolTip() == "Choose languages"
-    assert window._pin_btn.toolTip() == "Always on top"
+    assert window._pin_btn.toolTip() == "Pin (always on top, lock position)"
     assert window._collapse_btn.toolTip() == "Collapse to title bar"
+    assert window._voice_btn.toolTip() == "Voice input (F10)"
+    assert window._clear_btn.toolTip() == "Clear input"
+    assert window._restore_btn.toolTip() == "Restore (nothing to restore)"
     assert window._close_btn.toolTip() == "Close (Esc)"
     assert window._engine_combo.toolTip() == "Translation engine"
     # 引擎下拉与语言菜单：英文
@@ -183,7 +186,7 @@ def test_controller_switches_ui_language_live_and_persists(qapp, gui_cfg):
 
     controller = main_module.AppController(qapp, gui_cfg)
     try:
-        assert controller.float_window.windowTitle() == "CC · 边写边译"
+        assert controller.float_window.windowTitle() == "DeltosInput · 边写边译"
         assert controller.popup.windowTitle() == "划词翻译"
 
         controller.apply_ui_language("en")
@@ -204,9 +207,9 @@ def test_controller_switches_ui_language_live_and_persists(qapp, gui_cfg):
         assert "Chinese (Simplified)" in src_texts and "Chinese (Traditional)" in src_texts
         assert "Portuguese" in tgt_texts and "Vietnamese" in tgt_texts
         # 托盘 tooltip
-        assert controller._tray.toolTip() == "CC Input (F9 window / F8 selection / F10 voice)"
+        assert controller._tray.toolTip() == "DeltosInput (F9 window / F8 selection / F10 voice)"
         # 浮窗与弹窗
-        assert controller.float_window.windowTitle() == "CC · Write & Translate"
+        assert controller.float_window.windowTitle() == "DeltosInput · Write & Translate"
         assert controller.float_window._status.text() == "Ready"
         assert controller.popup.windowTitle() == "Selection Translation"
         # 界面语言子菜单勾选在 en 上
@@ -225,10 +228,10 @@ def test_controller_switches_ui_language_live_and_persists(qapp, gui_cfg):
         qapp.processEvents()
         texts = [a.text() for a in controller._menu.actions()]
         assert "创建桌面快捷方式" in texts and "退出" in texts
-        assert controller.float_window.windowTitle() == "CC · 边写边译"
+        assert controller.float_window.windowTitle() == "DeltosInput · 边写边译"
         assert controller.float_window._status.text() == "就绪"
         assert controller.popup.windowTitle() == "划词翻译"
-        assert controller._tray.toolTip() == "CC 输入法（F9 浮窗 / F8 划词 / F10 语音）"
+        assert controller._tray.toolTip() == "DeltosInput（F9 浮窗 / F8 划词 / F10 语音）"
 
         # 非法值回退为 auto（跟随系统，不抛异常）
         controller.apply_ui_language("xx")

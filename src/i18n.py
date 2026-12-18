@@ -85,6 +85,7 @@ _ENGINE_LABELS: Dict[str, Dict[str, str]] = {
         "caiyun": "彩云小译",
         "mymemory": "MyMemory",
         "google": "Google",
+        "mozhi": "Mozhi（Yandex）",
         "openai": "OpenAI 兼容",
     },
     EN: {
@@ -92,6 +93,7 @@ _ENGINE_LABELS: Dict[str, Dict[str, str]] = {
         "caiyun": "Caiyun",
         "mymemory": "MyMemory",
         "google": "Google",
+        "mozhi": "Mozhi (Yandex)",
         "openai": "OpenAI-compatible",
     },
 }
@@ -330,8 +332,8 @@ def t(key: str, /, **kwargs: object) -> str:
 # ---------------------------------------------------------------------------
 _STRINGS: Dict[str, Tuple[str, str]] = {
     # ---- 产品 / 通用 -------------------------------------------------------
-    "app.title": ("CC · 边写边译", "CC · Write & Translate"),
-    "app.name": ("CC 输入法", "CC Input"),
+    "app.title": ("DeltosInput · 边写边译", "DeltosInput · Write & Translate"),
+    "app.name": ("DeltosInput", "DeltosInput"),
     "app.name_input": ("{app} 输入法", "{app} Input"),
     "notify.already_running": (
         "{app} 输入法已经在运行中，请查看系统托盘图标。",
@@ -343,6 +345,7 @@ _STRINGS: Dict[str, Tuple[str, str]] = {
     "menu.voice": ("语音输入（{key}）", "Voice Input ({key})"),
     "menu.swap": ("⇄ 交换源语言/目标语言", "⇄ Swap Source / Target Language"),
     "menu.engine": ("翻译引擎", "Translation Engine"),
+    "menu.engine_custom": ("自定义翻译引擎…", "Custom Translation Engines…"),
     "menu.lang": ("翻译语言", "Translation Language"),
     "menu.src_lang": ("源语言", "Source Language"),
     "menu.tgt_lang": ("目标语言", "Target Language"),
@@ -371,10 +374,11 @@ _STRINGS: Dict[str, Tuple[str, str]] = {
         "Interface language switched to English",
     ),
     "menu.hotkeys": ("快捷键设置…", "Hotkey Settings…"),
+    "menu.speech_settings": ("语音输入设置…", "Speech Input Settings…"),
     "menu.history": ("历史记录…", "History…"),
     "menu.help": ("使用帮助", "Help"),
     "menu.config": ("打开配置文件", "Open config.json"),
-    "menu.about": ("关于 CC", "About CC"),
+    "menu.about": ("关于 DeltosInput", "About DeltosInput"),
     "menu.quit": ("退出", "Quit"),
     "tip.autostart": (
         "开机自启动（启动文件夹快捷方式，不写注册表）",
@@ -386,12 +390,12 @@ _STRINGS: Dict[str, Tuple[str, str]] = {
     ),
     # ---- 托盘 / 通知 -------------------------------------------------------
     "tray.tooltip": (
-        "CC 输入法（{float_key} 浮窗 / {select_key} 划词 / {voice_key} 语音）",
-        "CC Input ({float_key} window / {select_key} selection / {voice_key} voice)",
+        "DeltosInput（{float_key} 浮窗 / {select_key} 划词 / {voice_key} 语音）",
+        "DeltosInput ({float_key} window / {select_key} selection / {voice_key} voice)",
     ),
     "notify.started": (
-        "CC 输入法已启动：{float_key} 唤起浮窗，{select_key} 划词翻译，{voice_key} 语音输入",
-        "CC Input is running: {float_key} opens the floating window, {select_key} translates selected text, {voice_key} starts voice input",
+        "DeltosInput已启动：{float_key} 唤起浮窗，{select_key} 划词翻译，{voice_key} 语音输入",
+        "DeltosInput is running: {float_key} opens the floating window, {select_key} translates selected text, {voice_key} starts voice input",
     ),
     "notify.hotkey_fallback": (
         "{primary} 已被其他程序占用，已自动改用 {actual}",
@@ -409,8 +413,8 @@ _STRINGS: Dict[str, Tuple[str, str]] = {
     ),
     # ---- 桌面快捷方式 ------------------------------------------------------
     "shortcut.desc": (
-        "CC 输入法 - 边写边译 / 划词翻译",
-        "CC Input - write & translate / selection translation",
+        "DeltosInput - 边写边译 / 划词翻译",
+        "DeltosInput - write & translate / selection translation",
     ),
     "shortcut.failed": ("创建桌面快捷方式失败：{error}", "Failed to create desktop shortcut: {error}"),
     "shortcut.created": ("已创建桌面快捷方式：{name}", "Desktop shortcut created: {name}"),
@@ -438,8 +442,8 @@ _STRINGS: Dict[str, Tuple[str, str]] = {
         "Letters, digits and other regular keys need Ctrl / Alt / Shift / Win",
     ),
     "hotkey.err_same": (
-        "两个功能不能使用同一个快捷键",
-        "The two actions cannot share the same shortcut",
+        "不同功能不能使用同一个快捷键",
+        "Different actions cannot share the same shortcut",
     ),
     "hotkey.err_occupied": (
         "快捷键 {key} 无法注册（可能已被其他程序占用），未保存修改",
@@ -453,8 +457,8 @@ _STRINGS: Dict[str, Tuple[str, str]] = {
     # ---- 历史记录对话框 ----------------------------------------------------
     "history.title": ("翻译历史记录", "Translation History"),
     "history.desc": (
-        "以前翻译过的文本会自动保存在这里（最多 100 条）。双击或点「填入原文」可重新调用并翻译。",
-        "Texts you have translated are saved here automatically (up to 100). Double-click or click “Use Original” to load and translate again.",
+        "以前翻译过的文本会自动保存在这里（最多 100 条）。单击任意记录可直接填入输入窗口并翻译，双击或点「填入原文」也会填入并关闭。",
+        "Texts you have translated are saved here automatically (up to 100). Click any entry to load it into the input window and translate it right away; double-click or click “Use Original” to load and close.",
     ),
     "history.search_placeholder": ("搜索原文或译文…", "Search source or translation…"),
     "history.empty": ("暂无历史记录", "No history yet"),
@@ -473,18 +477,23 @@ _STRINGS: Dict[str, Tuple[str, str]] = {
     "emoji.cat.symbols": ("符号与日常", "Symbols & everyday"),
     # ---- 语音输入 ----------------------------------------------------------
     "voice.engine.openai": ("OpenAI 语音", "OpenAI Speech"),
+    "voice.engine.local": ("本地语音（离线 Whisper）", "Local Speech (offline Whisper)"),
     "voice.status.recording": (
-        "● 聆听中 {elapsed} / {max} — 再按 {key} 结束",
-        "● Listening {elapsed} / {max} — press {key} to stop",
+        "● 聆听中 · 剩余 {remaining}（最长 {max}）— 再按 {key} 或点麦克风结束",
+        "● Listening · {remaining} left (max {max}) — press {key} or click the mic to stop",
     ),
     "voice.hint": (
-        "再按 {key} 结束并识别 · Esc 取消",
-        "Press {key} again to stop · Esc cancels",
+        "再按 {key} 或点麦克风结束并识别 · Esc 取消",
+        "Press {key} or click the mic to stop & recognize · Esc cancels",
+    ),
+    "voice.countdown.tip": (
+        "剩余录音时间 {remaining}（最长 {max}）",
+        "Time remaining {remaining} (max {max})",
     ),
     "voice.status.recognizing": ("语音识别中…", "Recognizing speech…"),
     "voice.err.not_configured": (
-        "未配置语音识别引擎：请在 config.json 的 speech 段填写语音接口（详见 README）",
-        'No speech engine configured: fill in the "speech" section of config.json (see README)',
+        "尚未配置语音识别引擎：点麦克风可一键下载本地语音模型（离线、免费），或在菜单「语音输入设置…」中配置云端引擎",
+        "No speech engine configured: click the mic to download the local speech model (offline, free), or set up a cloud engine in “Speech Input Settings…”",
     ),
     "voice.err.device": (
         "无法打开麦克风（错误码 {code}），请检查录音设备",
@@ -506,6 +515,131 @@ _STRINGS: Dict[str, Tuple[str, str]] = {
     "voice.err.timeout": ("语音识别超时", "Speech recognition timed out"),
     "voice.err.request": ("语音识别请求失败", "Speech recognition request failed"),
     "voice.err.http": ("语音识别失败（HTTP {status}）", "Speech recognition failed (HTTP {status})"),
+    # ---- 本地离线语音：错误 / 状态 ------------------------------------------
+    "voice.local.err_not_ready": (
+        "本地语音模型尚未安装，请先在「语音输入设置…」中下载（约 {size}）",
+        "The local speech model is not installed yet — download it (about {size}) in Speech Input Settings",
+    ),
+    "voice.local.err_load": (
+        "本地语音运行时加载失败：{error}",
+        "Failed to load the local speech runtime: {error}",
+    ),
+    "voice.local.err_checksum": (
+        "文件校验失败（SHA256 不匹配）：{file}，请重试下载",
+        "Checksum mismatch (SHA256) for {file} — please download again",
+    ),
+    "voice.local.err_download": (
+        "下载失败：{error}",
+        "Download failed: {error}",
+    ),
+    "voice.local.err_layout": (
+        "运行时分发包内容异常，请重试下载",
+        "Unexpected contents in the runtime package — please download again",
+    ),
+    # ---- 首次使用引导（一键下载本地语音） ----------------------------------
+    "voice.setup.title": ("启用语音输入", "Enable Voice Input"),
+    "voice.setup.desc": (
+        "当前是轻量安装包，未内置语音模型。点「一键下载并启用」会自动下载本地语音运行时与多语言 Whisper base 量化模型（约 {size}），完成后即可离线语音输入——免费、无需 API Key、录音不离开本机。\n"
+        "也可以改用云端 / 自建语音引擎（OpenAI、Groq、SiliconFlow、本机 whisper 服务等），在「语音设置」中配置。",
+        "This lightweight package does not include a speech model. Click “Download & Enable” to fetch the local speech runtime and the multilingual Whisper base quantized model (about {size}). After that, voice input works offline — free, no API key, and your audio never leaves this PC.\n"
+        "You can also use a cloud or self-hosted speech engine (OpenAI, Groq, SiliconFlow, a local whisper server…) in Speech Settings.",
+    ),
+    "voice.setup.mic_ok": (
+        "已检测到 {count} 个录音设备：{names}",
+        "Detected {count} recording device(s): {names}",
+    ),
+    "voice.setup.mic_none": (
+        "未检测到麦克风：请插入麦克风，并在系统「声音设置」中确认输入设备已启用",
+        "No microphone detected — plug one in and make sure it is enabled in Windows Sound settings",
+    ),
+    "voice.setup.mic_recheck": ("重新检测", "Check Again"),
+    "voice.setup.dir": ("模型保存位置：{dir}", "Models folder: {dir}"),
+    "voice.setup.download": ("一键下载并启用（约 {size}）", "Download & Enable (about {size})"),
+    "voice.setup.downloading": (
+        "正在下载 {file}… {done} / {total}（{speed}/s）",
+        "Downloading {file}… {done} / {total} ({speed}/s)",
+    ),
+    "voice.setup.extract": ("正在解压运行时…", "Extracting runtime…"),
+    "voice.setup.done": (
+        "本地语音已就绪，可以开始语音输入了",
+        "Local speech is ready — you can start voice input now",
+    ),
+    "voice.setup.cancelled": (
+        "已取消下载，已下载的部分会保留，下次可继续",
+        "Download cancelled — partial data is kept so you can resume next time",
+    ),
+    "voice.setup.skip": ("暂不启用", "Not Now"),
+    "voice.setup.settings": ("语音设置…", "Speech Settings…"),
+    "voice.setup.open_dir": ("打开模型文件夹", "Open Models Folder"),
+    "voice.setup.cancel": ("取消下载", "Cancel Download"),
+    "voice.setup.finish": ("完成", "Done"),
+    "voice.setup.err_mkdir": ("无法创建模型目录：{error}", "Could not create the models folder: {error}"),
+    "voice.mic.err_title": ("无法打开麦克风", "Could not open the microphone"),
+    "voice.mic.err_guide": (
+        "请检查：\n1. 麦克风已插入并被系统识别（Windows 设置 → 系统 → 声音 → 输入）；\n2. 设置 → 隐私和安全性 → 麦克风 中已允许桌面应用访问麦克风；\n3. 麦克风未被其他程序独占占用。\n\n错误详情：{error}",
+        "Please check://n1. A microphone is plugged in and recognized (Windows Settings → System → Sound → Input);\n2. Settings → Privacy & security → Microphone allows desktop apps to access the microphone;\n3. The microphone is not exclusively used by another app.\n\nDetails: {error}",
+    ),
+    "voice.mic.open_settings": ("打开语音设置…", "Open Speech Settings…"),
+    "voice.mic.dismiss": ("知道了", "OK"),
+    # ---- 语音输入设置对话框 ------------------------------------------------
+    "voice.settings.title": ("语音输入设置", "Speech Input Settings"),
+    "voice.settings.desc": (
+        "选择语音识别引擎、管理本地离线模型，并检查麦克风。保存后立即生效。",
+        "Choose the speech engine, manage the local offline model, and check your microphone. Changes apply as soon as you save.",
+    ),
+    "voice.settings.mic_section": ("麦克风", "Microphone"),
+    "voice.settings.local_section": (
+        "本地离线语音（Whisper base 多语言量化模型，免 API Key）",
+        "Local offline speech (Whisper base multilingual quantized model, no API key)",
+    ),
+    "voice.settings.local_ready": (
+        "已就绪 · sherpa-onnx {version} · 模型约 {size}",
+        "Ready · sherpa-onnx {version} · model about {size}",
+    ),
+    "voice.settings.local_missing": (
+        "未安装（首次下载约 {size}）",
+        "Not installed (about {size} to download)",
+    ),
+    "voice.settings.local_enable": ("启用本地语音引擎", "Enable the local speech engine"),
+    "voice.settings.local_download": ("下载 / 重新安装", "Download / Reinstall"),
+    "voice.settings.local_remove": ("删除模型", "Remove Model"),
+    "voice.settings.local_removed": ("已删除本地语音模型", "Local speech model removed"),
+    "voice.settings.local_remove_title": ("删除本地语音模型", "Remove Local Speech Model"),
+    "voice.settings.local_remove_confirm": (
+        "确定删除本地 Whisper 模型（约 {size}）吗？删除后需要重新下载才能使用本地语音。",
+        "Remove the local Whisper model (about {size})? You will need to download it again to use local speech.",
+    ),
+    "voice.settings.engine_section": ("首选语音引擎", "Preferred Speech Engine"),
+    "voice.settings.engine_auto": (
+        "自动（本地优先，其次已配置的云端引擎）",
+        "Auto (local first, then configured cloud engines)",
+    ),
+    "voice.settings.engine_note": (
+        "本地模型就绪后，「自动」会优先使用本地离线识别；云端 / 自建引擎需填写 API Key 或指向本机服务。",
+        "When the local model is ready, Auto prefers offline recognition. Cloud / self-hosted engines need an API key or a localhost URL.",
+    ),
+    "voice.settings.cloud_section": (
+        "云端 / 自建引擎（OpenAI 兼容 /audio/transcriptions）",
+        "Cloud / Self-hosted Engine (OpenAI-compatible /audio/transcriptions)",
+    ),
+    "voice.settings.field.base_url": ("接口地址 Base URL", "Base URL"),
+    "voice.settings.field.api_key": ("API Key（本机服务可留空）", "API Key (empty for localhost)"),
+    "voice.settings.field.model": ("模型 Model", "Model"),
+    "voice.settings.field.language": ("识别语言（留空自动）", "Language hint (empty = auto)"),
+    "voice.settings.field.max_seconds": ("最长录音秒数（5~300）", "Max recording seconds (5–300)"),
+    "voice.settings.field.timeout": ("超时秒数（5~600）", "Timeout seconds (5–600)"),
+    "voice.settings.err_seconds": (
+        "最长录音秒数需为 5~300 的整数，超时需为 5~600 的数字",
+        "Max recording seconds must be an integer from 5 to 300, and timeout a number from 5 to 600",
+    ),
+    "voice.settings.save": ("保存", "Save"),
+    "voice.settings.cancel": ("取消", "Cancel"),
+    "voice.settings.downloading": (
+        "正在下载 {file}… {done} / {total}（{speed}/s）",
+        "Downloading {file}… {done} / {total} ({speed}/s)",
+    ),
+    "voice.settings.extract": ("正在解压运行时…", "Extracting runtime…"),
+    "voice.settings.done": ("本地语音已就绪", "Local speech is ready"),
     # ---- 帮助 / 关于 / 配置 ------------------------------------------------
     "help.title": ("使用帮助", "Help"),
     "help.body": (
@@ -519,16 +653,17 @@ _STRINGS: Dict[str, Tuple[str, str]] = {
         "Shift+Enter&nbsp;&nbsp;换行<br>"
         "Esc&nbsp;&nbsp;取消并隐藏<br>"
         "点击标题栏「简体中文 ⇄ English」&nbsp;&nbsp;交换源语言/目标语言<br>"
-        "标题栏图标（悬停显示作用）：地球 选语言 · 笑脸 插入 Emoji · 图钉 始终置顶 · 箭头 收起/展开 · 时钟 历史记录 · ☰ 菜单 · ✕ 关闭<br>"
-        "菜单「历史记录…」&nbsp;&nbsp;查看以前翻译过的文本，双击或点「填入原文」重新调用<br>"
+        "标题栏图标（悬停显示作用）：地球 选语言 · 笑脸 插入 Emoji · 麦克风 语音输入（录音时旁边显示剩余时间倒计时） · 退格 清空输入 · 撤销箭头 恢复最近 10 条文本 · 图钉 钉住（置顶并锁定位置，不能再拖动/缩放） · 箭头 收起/展开 · 时钟 历史记录 · ☰ 菜单 · ✕ 关闭<br>"
+        "「清空」「恢复」&nbsp;&nbsp;清空后点「恢复」可找回刚才的文本；连续点「恢复」按输入顺序在最近 10 条文本之间循环，更早的记录请到「历史记录」查看<br>"
+        "菜单「历史记录…」&nbsp;&nbsp;查看以前翻译过的文本，单击任意记录直接填入输入窗口并翻译（双击或点「填入原文」同样填入并关闭）<br>"
         "菜单「快捷键设置…」&nbsp;&nbsp;录制并修改浮窗 / 划词 / 语音热键（即时生效）<br>"
-        "拖动窗口边框 / 四角&nbsp;&nbsp;调整大小；输入变多窗口自动增高，删减自动回落<br><br>"
+        "拖动窗口边框 / 四角&nbsp;&nbsp;调整大小（钉住后锁定位置与大小）；输入变多窗口自动增高，删减自动回落<br><br>"
         "<b>免费引擎</b><br>"
         "彩云小译 → MyMemory → Google，自动模式按此顺序回退，前一个失败自动换下一个。<br>"
         "彩云免费 token 短时限流（约 1 分钟），此时会自动回退 MyMemory。<br>"
         "可选付费：OpenAI 兼容（在 config.json 填 base_url / api_key / model 后启用）。<br><br>"
         "<b>语音输入</b><br>"
-        "按 {voice_key} 开始录音（浮窗实时显示计时），再按一次结束并识别，识别文本填入输入框后自动翻译；开启「自动发送」时译文会直接上屏并回车。<br>"
+        "按 {voice_key} 开始录音（标题栏麦克风高亮并显示剩余时间倒计时，状态栏同步显示），再按一次或点麦克风结束并识别，识别文本填入输入框后自动翻译（输入框已有文字时追加在后面）；开启「自动发送」时译文会直接上屏并回车。<br>"
         "最长录音时长由语音引擎的 max_seconds 决定；语音引擎在 config.json → speech 配置（OpenAI 兼容 /audio/transcriptions，或自定义第三方语音引擎）。<br><br>"
         "<b>绿色软件</b><br>"
         "不写注册表，配置写在程序同目录的 config.json，整个目录拷走即可在另一台电脑使用。<br>"
@@ -544,16 +679,17 @@ _STRINGS: Dict[str, Tuple[str, str]] = {
         "Shift+Enter&nbsp;&nbsp;New line<br>"
         "Esc&nbsp;&nbsp;Cancel and hide<br>"
         'Click the "Chinese (Simplified) ⇄ English" badge in the title bar&nbsp;&nbsp;Swap source / target language<br>'
-        "Title-bar icons (hover to see what they do): globe = languages · smiley = insert emoji · pin = always on top · chevron = collapse / expand · clock = history · ☰ = menu · ✕ = close<br>"
-        'Menu "History…"&nbsp;&nbsp;Browse texts you translated before; double-click or click "Use Original" to load one again<br>'
+        "Title-bar icons (hover to see what they do): globe = languages · smiley = insert emoji · mic = voice input (a countdown badge next to it shows the time left while recording) · backspace = clear input · undo arrow = restore the last 10 texts · pin = pin (always on top, locks position — dragging / resizing disabled) · chevron = collapse / expand · clock = history · ☰ = menu · ✕ = close<br>"
+        "“Clear” / “Restore”&nbsp;&nbsp;Clear wipes the input; click Restore to get the text back. Keep clicking Restore to cycle through the last 10 texts in input order; older texts live in History<br>"
+        'Menu "History…"&nbsp;&nbsp;Browse texts you translated before; click any entry to load it into the input window and translate it right away (double-click or click "Use Original" to load and close)<br>'
         'Menu "Hotkey Settings…"&nbsp;&nbsp;Record and change the floating-window / selection / voice hotkeys (applied instantly)<br>'
-        "Drag the window border / corners&nbsp;&nbsp;Resize; the window grows as you type more lines and shrinks back when you delete<br><br>"
+        "Drag the window border / corners&nbsp;&nbsp;Resize (pinning locks position and size); the window grows as you type more lines and shrinks back when you delete<br><br>"
         "<b>Free engines</b><br>"
         "Caiyun → MyMemory → Google: Auto mode falls back in this order, moving to the next engine when one fails.<br>"
-        "The free Caiyun token is rate-limited for short periods (about 1 minute); CC then falls back to MyMemory automatically.<br>"
+        "The free Caiyun token is rate-limited for short periods (about 1 minute); DeltosInput then falls back to MyMemory automatically.<br>"
         "Optional paid engine: OpenAI-compatible (fill base_url / api_key / model in config.json to enable).<br><br>"
         "<b>Voice input</b><br>"
-        "Press {voice_key} to start recording (the window shows a live timer), press it again to stop and recognize; the recognized text fills the input box and is translated automatically, and when Auto-send is on the translation is pasted and sent with Enter.<br>"
+        "Press {voice_key} to start recording (the mic in the title bar lights up with a countdown of the time left, mirrored in the status bar), press it again or click the mic to stop and recognize; the recognized text fills the input box and is translated automatically (appended after any text already typed), and when Auto-send is on the translation is pasted and sent with Enter.<br>"
         "The maximum recording length is set by the speech engine's max_seconds; configure speech engines under \"speech\" in config.json (OpenAI-compatible /audio/transcriptions, or custom third-party speech engines).<br><br>"
         "<b>Portable app</b><br>"
         "No registry entries; settings live in config.json next to the program — copy the whole folder to use it on another PC.<br>"
@@ -607,12 +743,22 @@ _STRINGS: Dict[str, Tuple[str, str]] = {
     "float.tip.lang": ("选择语言", "Choose languages"),
     "float.tip.engine": ("翻译引擎", "Translation engine"),
     "float.tip.menu": ("菜单", "Menu"),
-    "float.tip.pin": ("始终置顶", "Always on top"),
+    "float.tip.pin": ("钉住（置顶并锁定位置）", "Pin (always on top, lock position)"),
+    "float.tip.pinned": ("取消钉住（已置顶并锁定位置）", "Unpin (pinned on top, position locked)"),
     "float.tip.collapse": ("收起为标题栏", "Collapse to title bar"),
     "float.tip.expand": ("展开输入区", "Expand input area"),
     "float.tip.close": ("关闭（Esc）", "Close (Esc)"),
     "float.tip.history": ("历史记录", "History"),
     "float.tip.emoji": ("插入 Emoji 表情", "Insert emoji"),
+    "float.tip.voice": ("语音输入（{key}）", "Voice input ({key})"),
+    "float.tip.voice_stop": ("结束录音并识别（{key}）", "Stop & recognize ({key})"),
+    "float.tip.clear": ("清空输入", "Clear input"),
+    "float.tip.restore": ("恢复上一次文本（最多 10 次）", "Restore previous text (up to 10)"),
+    "float.tip.restore_count": (
+        "恢复上一次文本（可恢复 {n} 条，最多 10 条）",
+        "Restore previous text ({n} available, up to 10)",
+    ),
+    "float.tip.restore_empty": ("恢复（暂无可恢复的文本）", "Restore (nothing to restore)"),
     "float.hint": (
         "Enter 上屏并发送 · Ctrl+Enter 仅上屏 · Shift+Enter 换行 · Esc 取消",
         "Enter paste & send · Ctrl+Enter paste only · Shift+Enter newline · Esc cancel",
@@ -629,12 +775,22 @@ _STRINGS: Dict[str, Tuple[str, str]] = {
     "float.status.translating": ("翻译中…", "Translating…"),
     "float.status.translating_wait": ("翻译中，请稍候…", "Translating, please wait…"),
     "float.status.failed": ("翻译失败：{error}", "Translation failed: {error}"),
+    "float.status.cleared": (
+        "已清空 · 点「恢复」可找回刚才的文本",
+        "Cleared · click Restore to get it back",
+    ),
+    "float.status.restored": ("已恢复上一次文本", "Restored previous text"),
+    "float.status.restore_empty": (
+        "没有可恢复的文本（更早的记录请到「历史记录」查看）",
+        "Nothing to restore (see History for older texts)",
+    ),
     "float.engine.auto_short": ("自动", "Auto"),
     # ---- 引擎显示名 --------------------------------------------------------
     "engine.label.auto": ("自动（智能回退）", "Auto (smart fallback)"),
     "engine.label.caiyun": ("彩云小译", "Caiyun"),
     "engine.label.mymemory": ("MyMemory", "MyMemory"),
     "engine.label.google": ("Google", "Google"),
+    "engine.label.mozhi": ("Mozhi（Yandex）", "Mozhi (Yandex)"),
     "engine.label.openai": ("OpenAI 兼容", "OpenAI-compatible"),
     # ---- 引擎错误消息 ------------------------------------------------------
     "engine.err.request": ("翻译请求失败", "Translation request failed"),
@@ -682,6 +838,13 @@ _STRINGS: Dict[str, Tuple[str, str]] = {
         "Google returned an unexpected response structure",
     ),
     "engine.google.empty": ("Google 未返回译文", "Google returned no translation"),
+    "engine.mozhi.err_request": ("Mozhi 请求失败", "Mozhi request failed"),
+    "engine.mozhi.err_parse": ("Mozhi 响应无法解析", "Could not parse Mozhi response"),
+    "engine.mozhi.bad_response": (
+        "Mozhi 响应格式异常",
+        "Mozhi returned an unexpected response",
+    ),
+    "engine.mozhi.empty": ("Mozhi 未返回译文", "Mozhi returned no translation"),
     "engine.openai.err_request": (
         "OpenAI 兼容请求失败",
         "OpenAI-compatible request failed",
@@ -724,8 +887,144 @@ _STRINGS: Dict[str, Tuple[str, str]] = {
     "engine.fallback.empty_result": ("{label}: 返回空结果", "{label}: empty result"),
     "engine.fallback.sep": ("；", "; "),
     "engine.fallback.none": ("没有可用的翻译引擎", "No translation engine available"),
+    # ---- 自定义翻译引擎对话框 ----------------------------------------------
+    "float.engine.custom_item": ("＋ 自定义翻译引擎…", "＋ Custom translation engine…"),
+    "engine.custom.title": ("自定义翻译引擎", "Custom Translation Engines"),
+    "engine.custom.desc": (
+        "接入任意 OpenAI 兼容接口（OpenAI / Gemini / Groq / Ollama 等）、DeepL、"
+        "LibreTranslate 或通用 HTTP 翻译接口。配置保存在 config.json 的 custom_engines 中，"
+        "保存后立即出现在引擎列表里。",
+        "Connect any OpenAI-compatible API (OpenAI, Gemini, Groq, Ollama…), DeepL, "
+        "LibreTranslate or a generic HTTP translation endpoint. Saved to custom_engines "
+        "in config.json and available in the engine list right away.",
+    ),
+    "engine.custom.list_title": ("已添加的引擎", "Your engines"),
+    "engine.custom.add": ("添加", "Add"),
+    "engine.custom.duplicate": ("复制", "Duplicate"),
+    "engine.custom.remove": ("删除", "Remove"),
+    "engine.custom.template": ("从模板添加…", "Add from template…"),
+    "engine.custom.template_placeholder": ("选择常见服务模板…", "Pick a service template…"),
+    "engine.custom.template_note": ("模板会预填地址与参数，只需补上你的 API Key。", "Templates prefill the endpoint; just add your API key."),
+    "engine.custom.field.key": ("唯一标识（key）", "Unique key"),
+    "engine.custom.field.key_placeholder": ("例如 deepl_free", "e.g. deepl_free"),
+    "engine.custom.field.name": ("显示名称", "Display name"),
+    "engine.custom.field.name_placeholder": ("例如 DeepL Free", "e.g. DeepL Free"),
+    "engine.custom.field.type": ("接口类型", "API type"),
+    "engine.custom.field.url": ("服务地址（URL）", "Endpoint URL"),
+    "engine.custom.field.url_placeholder": ("https://… 或 http://127.0.0.1:…", "https://… or http://127.0.0.1:…"),
+    "engine.custom.field.api_key": ("API Key", "API Key"),
+    "engine.custom.field.api_key_placeholder": ("留空表示无需密钥", "Leave empty if no key is required"),
+    "engine.custom.field.model": ("模型", "Model"),
+    "engine.custom.field.model_placeholder": ("例如 gpt-4o-mini / qwen2.5:7b", "e.g. gpt-4o-mini / qwen2.5:7b"),
+    "engine.custom.field.timeout": ("超时（秒）", "Timeout (s)"),
+    "engine.custom.field.lang_map": ("语言代码映射（JSON，可选）", "Language code map (JSON, optional)"),
+    "engine.custom.field.lang_map_placeholder": ('例如 {"zh-CN": "zh", "fil": "tl"}', 'e.g. {"zh-CN": "zh", "fil": "tl"}'),
+    "engine.custom.field.method": ("请求方法", "HTTP method"),
+    "engine.custom.field.headers": ("请求头（JSON，可选）", "Headers (JSON, optional)"),
+    "engine.custom.field.headers_placeholder": ('例如 {"Ocp-Apim-Subscription-Key": "{api_key}"}', 'e.g. {"Ocp-Apim-Subscription-Key": "{api_key}"}'),
+    "engine.custom.field.body": ("请求体（JSON 模板）", "Request body (JSON template)"),
+    "engine.custom.field.body_placeholder": ('例如 {"q": "{text}", "source": "{src}", "target": "{tgt}"}', 'e.g. {"q": "{text}", "source": "{src}", "target": "{tgt}"}'),
+    "engine.custom.field.response_path": ("响应取值路径", "Response path"),
+    "engine.custom.field.response_path_placeholder": ("例如 data.translations.0.translatedText", "e.g. data.translations.0.translatedText"),
+    "engine.custom.type.libretranslate": ("LibreTranslate（开源 / 自建）", "LibreTranslate (open source / self-hosted)"),
+    "engine.custom.type.deepl": ("DeepL 官方 API（Free / Pro）", "DeepL API (Free / Pro)"),
+    "engine.custom.type.openai": ("OpenAI 兼容（/chat/completions）", "OpenAI-compatible (/chat/completions)"),
+    "engine.custom.type.generic": ("通用 HTTP JSON 接口", "Generic HTTP JSON API"),
+    "engine.custom.hint.libretranslate": (
+        "LibreTranslate 是开源自建翻译服务：填实例地址（如 http://127.0.0.1:5000），"
+        "公共实例可在设置里填 api_key。",
+        "LibreTranslate is an open-source, self-hostable service: enter your instance URL "
+        "(e.g. http://127.0.0.1:5000) and an API key if your instance requires one.",
+    ),
+    "engine.custom.hint.deepl": (
+        "DeepL 免费版 API Key 以 :fx 结尾（每月 50 万字符免费）；服务地址留空会自动选择 Free / Pro 官方端点。",
+        "DeepL API Free keys end with :fx (500k characters/month free); leave the URL empty "
+        "to auto-select the Free or Pro endpoint.",
+    ),
+    "engine.custom.hint.openai": (
+        "任何兼容 /chat/completions 的服务：OpenAI、Google Gemini（OpenAI 兼容端点）、Groq、"
+        "OpenRouter、DeepSeek、本机 Ollama / LM Studio 等。",
+        "Any /chat/completions-compatible service: OpenAI, Google Gemini (OpenAI-compatible "
+        "endpoint), Groq, OpenRouter, DeepSeek, local Ollama / LM Studio and more.",
+    ),
+    "engine.custom.hint.generic": (
+        "通用 HTTP JSON 接口：请求体与请求头支持 {text} {src} {tgt} {api_key} 占位符，"
+        "响应取值路径用点号分隔（列表用数字下标，如 translations.0.text）。",
+        "Generic HTTP JSON API: the body and headers support {text} {src} {tgt} {api_key} "
+        "placeholders; the response path is dot-separated (use numeric indexes for lists, "
+        "e.g. translations.0.text).",
+    ),
+    "engine.custom.test": ("测试连接", "Test connection"),
+    "engine.custom.testing": ("正在测试…", "Testing…"),
+    "engine.custom.test_ok": ("连接成功：{text}（{seconds:.1f}s）", "Works: {text} ({seconds:.1f}s)"),
+    "engine.custom.test_fail": ("测试失败：{error}", "Test failed: {error}"),
+    "engine.custom.save": ("保存", "Save"),
+    "engine.custom.cancel": ("取消", "Cancel"),
+    "engine.custom.list_empty": (
+        "还没有自定义引擎。点「从模板添加…」或「添加」开始。",
+        "No custom engines yet. Start with “Add from template…” or “Add”.",
+    ),
+    "engine.custom.err_key_format": (
+        "key 必须以小写字母开头，只能包含小写字母、数字、下划线，长度 2–32 位。",
+        "Key must start with a lowercase letter and contain only lowercase letters, digits and underscores (2–32 characters).",
+    ),
+    "engine.custom.err_key_builtin": ("key「{key}」是内置引擎，请换一个名字。", 'Key "{key}" is a built-in engine — please choose another one.'),
+    "engine.custom.err_key_dup": ("key「{key}」重复，请保持唯一。", 'Duplicate key "{key}" — keys must be unique.'),
+    "engine.custom.err_name": ("请填写显示名称。", "Please enter a display name."),
+    "engine.custom.err_url": ("请填写服务地址（URL）。", "Please enter the endpoint URL."),
+    "engine.custom.err_url_scheme": ("服务地址需以 http:// 或 https:// 开头。", "The URL must start with http:// or https://."),
+    "engine.custom.err_model": ("OpenAI 兼容类型需要填写模型名称。", "OpenAI-compatible engines need a model name."),
+    "engine.custom.err_timeout": ("超时需为 1–60 之间的数字。", "Timeout must be a number between 1 and 60."),
+    "engine.custom.err_json": ("{field} 不是合法的 JSON：{error}", "{field} is not valid JSON: {error}"),
+    "engine.custom.err_body_object": ("{field} 需为 JSON 对象。", "{field} must be a JSON object."),
+    "engine.custom.err_title": ("配置有误", "Check your settings"),
+    "engine.custom.err_template": ("请先在上方选择一个模板。", "Please pick a template above first."),
+    "engine.custom.preset.deepl_free": (
+        "DeepL 官方 API 免费版，每月 50 万字符免费；注册后在 DeepL 后台复制以 :fx 结尾的 Key 填入即可。",
+        "Official DeepL API Free — 500k characters/month free. Paste the key ending in :fx from your DeepL account.",
+    ),
+    "engine.custom.preset.libretranslate": (
+        "开源自建 LibreTranslate 实例（Docker 一行部署）；公共实例可在 URL 中填入并配 api_key。",
+        "Self-hosted open-source LibreTranslate (one-line Docker deploy); you can also point to a public instance and add its API key.",
+    ),
+    "engine.custom.preset.ollama": (
+        "本机 Ollama（完全离线）：先 ollama pull 一个模型，再把「模型」改成对应名称即可。",
+        "Local Ollama (fully offline): run ollama pull <model> and set Model to the same name.",
+    ),
+    "engine.custom.preset.openai": (
+        "OpenAI 官方接口，按用量计费；也可换 base_url 指向任意兼容服务。",
+        "Official OpenAI API (pay as you go); change the URL to target any compatible service.",
+    ),
+    "engine.custom.preset.gemini": (
+        "Google Gemini 的 OpenAI 兼容端点，有免费额度（Google AI Studio 申请 API Key）。",
+        "Google Gemini's OpenAI-compatible endpoint with a free tier (get a key from Google AI Studio).",
+    ),
+    "engine.custom.preset.groq": (
+        "Groq 高速推理，有免费额度（console.groq.com 申请 API Key）。",
+        "Groq fast inference with a free tier (get a key at console.groq.com).",
+    ),
+    "engine.custom.preset.mistral": (
+        "Mistral AI 的 OpenAI 兼容接口，有免费实验额度（console.mistral.ai 申请 Key）。",
+        "Mistral AI's OpenAI-compatible API with a free experiment tier (get a key at console.mistral.ai).",
+    ),
+    "engine.custom.preset.openrouter": (
+        "OpenRouter 聚合多家模型（部分 :free 模型免费），一个 Key 通用。",
+        "OpenRouter aggregates many models (some :free models are free) with one key.",
+    ),
+    "engine.custom.preset.deepseek": (
+        "DeepSeek 官方接口（OpenAI 兼容），中文质量好、价格低。",
+        "Official DeepSeek API (OpenAI-compatible), strong Chinese quality at low cost.",
+    ),
+    "engine.custom.preset.azure": (
+        "Microsoft Azure AI Translator 免费层 F0 每月 200 万字符；Key 与区域（Ocp-Apim-Subscription-Region）按 Azure 门户填写。",
+        "Microsoft Azure AI Translator free tier F0 (2M characters/month); fill the key and region (Ocp-Apim-Subscription-Region) from the Azure portal.",
+    ),
+    "engine.custom.preset.google_cloud": (
+        "Google Cloud Translation 基础版每月 50 万字符免费；在 Google Cloud Console 创建 API Key 后填入。",
+        "Google Cloud Translation Basic offers 500k characters/month free; create an API key in Google Cloud Console.",
+    ),
     # ---- 安装器（Tkinter 向导） --------------------------------------------
-    "installer.title": ("CC 输入法 安装程序", "CC Input Setup"),
+    "installer.title": ("DeltosInput 安装程序", "DeltosInput Setup"),
     "installer.subtitle": (
         "绿色安装：不写注册表 · 不装 Python · 解压即用",
         "Portable install: no registry entries · no Python needed · ready to use",
@@ -733,20 +1032,20 @@ _STRINGS: Dict[str, Tuple[str, str]] = {
     "installer.dir_label": ("安装目录：", "Install folder:"),
     "installer.browse": ("浏览…", "Browse…"),
     "installer.dir_hint": (
-        "将把 CC 输入法安装到该目录（约 {size}）。重复安装会覆盖程序文件，但保留已有 config.json。",
-        "CC Input will be installed to this folder (about {size}). Reinstalling overwrites program files but keeps your existing config.json.",
+        "将把 DeltosInput安装到该目录（约 {size}）。重复安装会覆盖程序文件，但保留已有 config.json。",
+        "DeltosInput will be installed to this folder (about {size}). Reinstalling overwrites program files but keeps your existing config.json.",
     ),
     "installer.lnk_label": (
-        "快捷方式名称（可自定义，默认 CC输入法；桌面与开始菜单都用这个名字）：",
-        "Shortcut name (customizable, default CC输入法; used for both Desktop and Start Menu):",
+        "快捷方式名称（可自定义，默认 DeltosInput；桌面与开始菜单都用这个名字）：",
+        "Shortcut name (customizable, default DeltosInput; used for both Desktop and Start Menu):",
     ),
     "installer.chk_shortcuts": (
         "创建桌面快捷方式与开始菜单快捷方式",
         "Create Desktop and Start Menu shortcuts",
     ),
     "installer.chk_launch": (
-        "安装完成后立即启动 CC 输入法",
-        "Launch CC Input after installation",
+        "安装完成后立即启动 DeltosInput",
+        "Launch DeltosInput after installation",
     ),
     "installer.status_ready": ("准备就绪，点击「开始安装」。", 'Ready — click "Install" to begin.'),
     "installer.btn_cancel": ("退出", "Exit"),
@@ -761,10 +1060,10 @@ _STRINGS: Dict[str, Tuple[str, str]] = {
     "installer.fail_status": ("安装失败：{error}", "Installation failed: {error}"),
     "installer.fail_title": ("安装失败", "Installation Failed"),
     "installer.fail_msg": (
-        "安装未能完成：\n{error}\n\n如果提示文件被占用，请先退出正在运行的 CC 输入法再重试。",
-        "Installation could not be completed:\n{error}\n\nIf a file is in use, please quit any running CC Input first and try again.",
+        "安装未能完成：\n{error}\n\n如果提示文件被占用，请先退出正在运行的 DeltosInput再重试。",
+        "Installation could not be completed:\n{error}\n\nIf a file is in use, please quit any running DeltosInput first and try again.",
     ),
-    "installer.done_header": ("CC 输入法 已安装到：", "CC Input has been installed to:"),
+    "installer.done_header": ("DeltosInput 已安装到：", "DeltosInput has been installed to:"),
     "installer.done_files": ("文件数：{files}（{size}）", "Files: {files} ({size})"),
     "installer.done_shortcuts": ("已创建快捷方式：", "Shortcuts created:"),
     "installer.done_no_shortcuts": ("未创建快捷方式。", "No shortcuts were created."),

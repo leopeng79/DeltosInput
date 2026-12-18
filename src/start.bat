@@ -1,5 +1,5 @@
 @echo off
-title CC 输入法
+title DeltosInput
 chcp 65001 >nul
 cd /d %~dp0
 python main.py

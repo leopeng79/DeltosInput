@@ -20,7 +20,7 @@ from typing import Any, Dict, Optional
 def _default_config_path() -> str:
     """计算 config.json 的默认路径。
 
-    打包成绿色版时 ``sys.executable`` 指向 ``CC输入法.exe``，配置写在 exe 同目录，
+    打包成绿色版时 ``sys.executable`` 指向 ``DeltosInput.exe``，配置写在 exe 同目录，
     这样整个目录拷走就能带走配置；源码运行时仍写在 ``config.py`` 同目录。
 
     Returns:
@@ -55,10 +55,22 @@ DEFAULT_CONFIG: Dict[str, Any] = {
     "openai": {"base_url": "", "api_key": "", "model": ""},
     # 自定义翻译引擎（可选）：见 engines.configure_custom_engines / README「自定义引擎」
     "custom_engines": [],
-    # 语音输入（可选）：OpenAI 兼容 /audio/transcriptions（OpenAI / Groq / SiliconFlow / 本机 whisper 服务等）
-    # 与自定义第三方语音引擎；max_seconds = 单次最长录音秒数（由语音引擎决定，5~300）。
+    # 语音输入（可选）：
+    # - local：本地离线语音（sherpa-onnx + Whisper base 多语言 int8 模型，免 API Key）；
+    #   models_dir 留空 = 程序目录下 models/（可用环境变量 DELTOS_MODELS_DIR 覆盖）；
+    #   mirror 为可选下载镜像前缀（例如 https://ghproxy.net/）；threads=0 表示自动。
+    # - openai：OpenAI 兼容 /audio/transcriptions（OpenAI / Groq / SiliconFlow / 本机 whisper 服务等）；
+    # - custom_engines：自定义第三方语音引擎；max_seconds = 单次最长录音秒数（5~300）。
     "speech": {
         "engine": "auto",
+        "local": {
+            "enabled": True,
+            "models_dir": "",
+            "language": "",
+            "max_seconds": 60,
+            "threads": 0,
+            "mirror": "",
+        },
         "openai": {
             "base_url": "https://api.openai.com/v1",
             "api_key": "",
@@ -69,11 +81,11 @@ DEFAULT_CONFIG: Dict[str, Any] = {
         },
         "custom_engines": [],
     },
-    # width：上次手动调整的宽度（默认 640）；pinned：是否钉住（始终置顶）。
+    # width：上次手动调整的宽度（默认 640）；pinned：是否钉住（始终置顶并锁定位置与大小）。
     # 高度不落盘：始终由输入行数自动决定（2~8 行，见 ui_float.FloatWindow）。
     "window": {"width": 640, "pinned": False},
     # 桌面快捷方式自定义：name = 快捷方式名（不含 .lnk）；icon = 图标文件（.ico/.exe，空 = 用程序自带图标）
-    "shortcut": {"name": "CC输入法", "icon": ""},
+    "shortcut": {"name": "DeltosInput", "icon": ""},
     # 界面语言：auto = 跟随系统（中文系统 → 简体中文，其余 → English）；zh = 简体中文；en = English
     # 界面风格：见 themes.THEME_ORDER（apple / system / macaron / morandi / cyberpunk / gta6 / pixel）
     # 默认 apple（Apple 专业面板风格）；system = 跟随系统深浅色（浅色 Apple 浅色 / 深色 Apple 深色）

@@ -1,12 +1,12 @@
 #!/usr/bin/env python
 # -*- coding: utf-8 -*-
-"""一键构建「CC 输入法-安装版」：绿色版（payload）+ 单文件 Tkinter 安装器。
+"""一键构建「DeltosInput-安装版」：绿色版（payload）+ 单文件 Tkinter 安装器。
 
 流程：
-1. 调用 :mod:`build_green` 生成 ``dist/CC输入法/``（若已存在且未加 ``--rebuild-green`` 则跳过）；
+1. 调用 :mod:`build_green` 生成 ``dist/DeltosInput/``（若已存在且未加 ``--rebuild-green`` 则跳过）；
 2. 用 PyInstaller ``--onefile --windowed`` 把 ``代码/installer.py`` 打成单文件 exe，
    并把整个绿色版目录作为 ``payload`` 内嵌进去；
-3. 产物：``dist/CC输入法-安装版.exe``（双击安装，不写注册表）。
+3. 产物：``dist/DeltosInput-安装版.exe``（双击安装，不写注册表）。
 
 用法::
 
@@ -32,7 +32,7 @@ if CODE_DIR not in sys.path:
 import build_green  # noqa: E402  - 需要先把 CODE_DIR 放进 sys.path
 
 #: 安装器 exe 名（不含扩展名）
-INSTALLER_NAME: str = "CC输入法-安装版"
+INSTALLER_NAME: str = "DeltosInput-安装版"
 #: 安装器入口脚本
 INSTALLER_ENTRY: str = os.path.join(CODE_DIR, "installer.py")
 #: 安装器产物路径
@@ -158,11 +158,11 @@ def main() -> int:
     import i18n  # noqa: PLC0415 - 仅命令行入口需要
 
     i18n.ensure_utf8_streams()
-    parser = argparse.ArgumentParser(description="构建 CC 输入法安装版（绿色安装器）")
+    parser = argparse.ArgumentParser(description="构建 DeltosInput安装版（绿色安装器）")
     parser.add_argument(
         "--rebuild-green",
         action="store_true",
-        help="先重新打包绿色版（默认复用已有的 dist/CC输入法）",
+        help="先重新打包绿色版（默认复用已有的 dist/DeltosInput）",
     )
     args = parser.parse_args()
     try:

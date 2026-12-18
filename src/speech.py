@@ -2,10 +2,13 @@
 
 - 录音：Windows winmm ``waveIn``（ctypes）以 16 kHz / 16-bit / 单声道 PCM 录制，
   结束后封装为内存 WAV 字节（绿色免安装，不引入额外依赖）。
-- 识别：OpenAI 兼容的 ``/audio/transcriptions`` 接口（multipart 上传 WAV），
-  支持 ``config.json`` 的 ``speech.openai``（OpenAI / Groq / SiliconFlow / 本地
-  whisper 服务等）与 ``speech.custom_engines``（自定义第三方语音引擎：
-  ``type = openai`` 或 ``generic`` 通用 HTTP 接口）。
+- 识别：两种后端——
+  1. 本地离线：``local_speech`` 内置 sherpa-onnx 运行时 + Whisper base 多语言量化模型
+     （``speech.local``；模型由首次使用下载器获取或离线包内置，免网络、免 API Key）；
+  2. 云端 / 自建：OpenAI 兼容的 ``/audio/transcriptions`` 接口（multipart 上传 WAV），
+     支持 ``config.json`` 的 ``speech.openai``（OpenAI / Groq / SiliconFlow / 本地
+     whisper 服务等）与 ``speech.custom_engines``（自定义第三方语音引擎：
+     ``type = openai`` 或 ``generic`` 通用 HTTP 接口）。
 - 每个语音引擎可配置 ``max_seconds``（最长录音秒数）与 ``language``（识别语言提示，
   空 = 自动），即「输入语音的时间长短由引擎决定」：录音达到引擎上限会自动结束并识别。
 """
@@ -25,6 +28,7 @@ from typing import Any, Dict, List, Optional, Tuple
 import requests
 
 import i18n
+import local_speech
 
 # ---------------------------------------------------------------------------
 # 常量
@@ -63,7 +67,7 @@ SPEECH_LANGUAGE_CODES: Dict[str, str] = {
 }
 
 #: 内置语音引擎 key（自定义语音引擎不得占用）
-BUILTIN_SPEECH_KEYS = ("openai",)
+BUILTIN_SPEECH_KEYS = ("local", "openai")
 #: 自定义语音引擎 key 规则：小写字母开头，仅含小写字母 / 数字 / 下划线，2~32 位
 _CUSTOM_KEY_RE = re.compile(r"^[a-z][a-z0-9_]{1,31}$")
 #: 自定义语音引擎支持的类型
@@ -210,6 +214,75 @@ class OpenAISpeechEngine(BaseSpeechEngine):
         if lang:
             data["language"] = lang
         return _post_audio(self.endpoint(), headers, data, wav, DEFAULT_FILE_FIELD, self.timeout)
+
+
+class LocalSpeechEngine(BaseSpeechEngine):
+    """本地离线语音引擎（sherpa-onnx + Whisper base 多语言量化模型）。
+
+    配置段 ``config.json → speech.local``：
+    - ``enabled``（默认 True）：是否启用本地引擎（模型就绪时可用）；
+    - ``models_dir``（默认空 = ``<程序目录>/models``）；
+    - ``language``（默认空 = 跟随当前源语言 / 自动检测）；
+    - ``max_seconds``（默认 60，5~300）；
+    - ``threads``（默认 0 = ``min(4, CPU 核数)``）；
+    - ``mirror``（可选镜像前缀，例如 ``https://ghproxy.net/``）。
+    """
+
+    key = "local"
+
+    def __init__(self, settings: Optional[Dict[str, Any]] = None) -> None:
+        self.enabled = True
+        self.models_dir = ""
+        self.language = ""
+        self.max_seconds = DEFAULT_MAX_SECONDS
+        self.threads = 0
+        self.mirror = ""
+        self.label = i18n.t("voice.engine.local")
+        self.apply_settings(settings)
+
+    def apply_settings(self, settings: Optional[Dict[str, Any]]) -> None:
+        """应用 ``speech.local`` 配置段（缺失字段保留默认值）。"""
+        source = settings if isinstance(settings, dict) else {}
+        self.enabled = bool(source.get("enabled", True))
+        self.models_dir = str(source.get("models_dir", "") or "").strip()
+        self.language = str(source.get("language", "") or "").strip()
+        self.max_seconds = _clamp_seconds(source.get("max_seconds", DEFAULT_MAX_SECONDS))
+        try:
+            self.threads = int(source.get("threads", 0) or 0)
+        except (TypeError, ValueError):
+            self.threads = 0
+        self.mirror = str(source.get("mirror", "") or "").strip()
+        self.label = i18n.t("voice.engine.local")
+
+    def local_settings(self) -> Dict[str, Any]:
+        """返回传给 :mod:`local_speech` 的配置字典。"""
+        return {
+            "enabled": self.enabled,
+            "models_dir": self.models_dir,
+            "language": self.language,
+            "max_seconds": self.max_seconds,
+            "threads": self.threads,
+            "mirror": self.mirror,
+        }
+
+    def available(self) -> bool:
+        """启用且运行时与模型文件都已就绪时可用。"""
+        if not self.enabled:
+            return False
+        try:
+            return bool(local_speech.status(self.local_settings()).get("ready"))
+        except Exception:  # noqa: BLE001 - 状态检查失败按不可用处理
+            return False
+
+    def transcribe(self, wav: bytes, language: str = "") -> str:
+        """离线识别 WAV 音频（不访问网络）。"""
+        if not self.available():
+            raise SpeechError(i18n.t("voice.err.unavailable"))
+        lang = (language or self.language or "").strip()
+        try:
+            return local_speech.transcribe(wav, lang, self.local_settings())
+        except local_speech.LocalSpeechError as exc:
+            raise SpeechError(str(exc)) from exc
 
 
 class CustomSpeechEngine(BaseSpeechEngine):
@@ -386,7 +459,7 @@ def _post_audio(
 # 语音引擎注册表（由 main.py 启动时按 config.json 注入）
 # ---------------------------------------------------------------------------
 #: 语音引擎注册表：key -> 引擎实例（保持插入顺序即自动模式的尝试顺序）
-SPEECH_ENGINES: Dict[str, BaseSpeechEngine] = {"openai": OpenAISpeechEngine()}
+SPEECH_ENGINES: Dict[str, BaseSpeechEngine] = {"local": LocalSpeechEngine(), "openai": OpenAISpeechEngine()}
 
 #: 当前配置里的首选语音引擎（auto / openai / 自定义 key）
 _PREFERRED_ENGINE: str = "auto"
@@ -405,6 +478,8 @@ def configure_speech(settings: Optional[Dict[str, Any]] = None) -> List[str]:
     source = settings if isinstance(settings, dict) else {}
     warnings: List[str] = []
     registry: Dict[str, BaseSpeechEngine] = {}
+    local_settings = source.get("local") if isinstance(source.get("local"), dict) else {}
+    registry["local"] = LocalSpeechEngine(local_settings)
     openai_engine = OpenAISpeechEngine(source.get("openai") if isinstance(source.get("openai"), dict) else {})
     registry["openai"] = openai_engine
 
@@ -459,6 +534,8 @@ def speech_engine_label(key: str, fallback: str = "") -> str:
     Returns:
         显示名。
     """
+    if key == "local":
+        return i18n.t("voice.engine.local")
     if key == "openai":
         return i18n.t("voice.engine.openai")
     engine = SPEECH_ENGINES.get(key)
@@ -586,8 +663,55 @@ def _winmm() -> Any:
     lib.waveInUnprepareHeader.restype = wintypes.UINT
     lib.waveInClose.argtypes = [wintypes.HANDLE]
     lib.waveInClose.restype = wintypes.UINT
+    lib.waveInGetNumDevs.argtypes = []
+    lib.waveInGetNumDevs.restype = wintypes.UINT
+    lib.waveInGetDevCapsW.argtypes = [wintypes.UINT, ctypes.c_void_p, wintypes.UINT]
+    lib.waveInGetDevCapsW.restype = wintypes.UINT
     _WINMM = lib
     return lib
+
+
+def _wavein_caps_type() -> Any:
+    """构造 WAVEINCAPSW 结构体类型（录音设备名称 / 声道数）。"""
+
+    class WAVEINCAPSW(ctypes.Structure):
+        _fields_ = [
+            ("wMid", wintypes.WORD),
+            ("wPid", wintypes.WORD),
+            ("vDriverVersion", wintypes.UINT),
+            ("szPname", wintypes.WCHAR * 32),
+            ("dwFormats", wintypes.DWORD),
+            ("wChannels", wintypes.WORD),
+            ("wReserved1", wintypes.WORD),
+        ]
+
+    return WAVEINCAPSW
+
+
+def list_microphones() -> List[str]:
+    """列出系统录音设备名称（Windows winmm ``waveInGetDevCapsW``）。
+
+    Returns:
+        设备名称列表；非 Windows、无设备或查询失败时返回空列表。
+    """
+    try:
+        lib = _winmm()
+        count = int(lib.waveInGetNumDevs())
+    except Exception:  # noqa: BLE001 - 检测失败按无设备处理
+        return []
+    names: List[str] = []
+    caps_type = _wavein_caps_type()
+    for index in range(max(0, count)):
+        caps = caps_type()
+        code = lib.waveInGetDevCapsW(index, ctypes.byref(caps), ctypes.sizeof(caps))
+        name = (caps.szPname or "").strip() if code == 0 else ""
+        names.append(name or ("Microphone %d" % (index + 1)))
+    return names
+
+
+def microphone_count() -> int:
+    """返回系统录音设备数量（0 表示未检测到麦克风）。"""
+    return len(list_microphones())
 
 
 def _wave_structs() -> Tuple[Any, Any]:

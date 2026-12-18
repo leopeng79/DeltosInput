@@ -311,9 +311,14 @@ def test_voice_records_recognizes_translates_and_auto_sends(
         rec = voice_env.instances[-1]
         assert rec.started_max == 20  # 最长录音时长由语音引擎 max_seconds 决定
         assert window.voice_state() == "recording"
-        assert "聆听中 0:00 / 0:20" in window._status.text()
-        assert "再按 F10 结束" in window._status.text()
-        assert window._hint_label.text() == "再按 F10 结束并识别 · Esc 取消"
+        assert "聆听中 · 剩余 0:20（最长 0:20）" in window._status.text()
+        assert "再按 F10 或点麦克风结束" in window._status.text()
+        assert window._hint_label.text() == "再按 F10 或点麦克风结束并识别 · Esc 取消"
+        # 麦克风按钮高亮 + 旁边倒计时徽标显示剩余时间
+        assert window._voice_btn.isChecked() is True
+        assert window._voice_btn.toolTip() == "结束录音并识别（F10）"
+        assert window._voice_countdown.isVisible() is True
+        assert window._voice_countdown.text() == "0:20"
 
         # 录音中按 Enter 不提交
         window._on_submit(True)
@@ -321,12 +326,16 @@ def test_voice_records_recognizes_translates_and_auto_sends(
 
         rec._elapsed = 12.4
         window._tick_voice()
-        assert "聆听中 0:12 / 0:20" in window._status.text()
+        # 剩余 7.6s → 倒计时向上取整显示 0:08
+        assert "聆听中 · 剩余 0:08（最长 0:20）" in window._status.text()
+        assert window._voice_countdown.text() == "0:08"
 
         window.toggle_voice(0)
         assert rec.stopped is True
         assert window.voice_state() == "recognizing"
         assert window._status.text() == "语音识别中…"
+        assert window._voice_btn.isChecked() is False
+        assert window._voice_countdown.isVisible() is False
 
         assert wait_until(qapp, lambda: len(paste_recorder) == 1)
         assert calls[0]["wav"] == rec.wav
@@ -446,9 +455,13 @@ def test_voice_uses_configured_hotkey_in_status_and_hint(
     window.activate(0)
     try:
         assert window.start_voice(0) is True
-        assert "再按 F11 结束" in window._status.text()
+        assert "再按 F11 或点麦克风结束" in window._status.text()
         assert "F11" in window._hint_label.text()
+        assert window._voice_btn.toolTip() == "结束录音并识别（F11）"
         window.cancel_voice()
+        assert window._voice_btn.isChecked() is False
+        assert window._voice_btn.toolTip() == "语音输入（F11）"
+        assert window._voice_countdown.isVisible() is False
     finally:
         window.hide()
         window.deleteLater()

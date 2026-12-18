@@ -1,6 +1,6 @@
 #!/usr/bin/env python
 # -*- coding: utf-8 -*-
-"""一键构建「CC 输入法」绿色版（PyInstaller onedir：免安装、不写注册表、拷走即用）。
+"""一键构建「DeltosInput」绿色版（PyInstaller onedir：免安装、不写注册表、拷走即用）。
 
 用法（在任意目录执行均可）::
 
@@ -9,8 +9,8 @@
 
 产物::
 
-    任务/2026-12-16-边写边译输入法/dist/CC输入法/
-        CC输入法.exe        # 双击即可运行（绿色版，配置写在同目录 config.json）
+    任务/2026-12-16-边写边译输入法/dist/DeltosInput/
+        DeltosInput.exe        # 双击即可运行（绿色版，配置写在同目录 config.json）
         _internal/          # PyInstaller 运行时（Python 解释器 + PySide6 + 资源）
         config.json         # 默认配置
         使用说明.txt
@@ -19,8 +19,8 @@
 - 中间文件（work / spec）全部放在 ``代码/build_tmp/``，构建成功后默认清理，不污染 ``代码/`` 根目录；
 - 只依赖 PyInstaller（``python -m PyInstaller``）。当前解释器没有 PyInstaller 时，
   自动改用 ``C:\\Python314\\python.exe``（可用环境变量 ``CC_BUILD_PYTHON`` 覆盖）；
-- 构建完成后会把绿色版目录复制为 ``dist/CC输入法-便携版/`` 之外的任何东西都不做，
-  安装版（``dist/CC输入法-安装版.exe``）由 ``build_installer.py`` 另行构建。
+- 构建完成后会把绿色版目录复制为 ``dist/DeltosInput-便携版/`` 之外的任何东西都不做，
+  安装版（``dist/DeltosInput-安装版.exe``）由 ``build_installer.py`` 另行构建。
 """
 
 from __future__ import annotations
@@ -40,13 +40,13 @@ PROJECT_DIR: str = os.path.dirname(CODE_DIR)
 #: 构建产物输出目录
 DIST_DIR: str = os.path.join(PROJECT_DIR, "dist")
 #: 绿色版目录名（= exe 名，不含扩展名）
-APP_NAME: str = "CC输入法"
+APP_NAME: str = "DeltosInput"
 #: 绿色版目录完整路径
 GREEN_DIR: str = os.path.join(DIST_DIR, APP_NAME)
 #: 中间文件目录（work / spec 都放这里）
 BUILD_TMP: str = os.path.join(CODE_DIR, "build_tmp")
 #: 图标文件
-ICON_FILE: str = os.path.join(CODE_DIR, "assets", "cc.ico")
+ICON_FILE: str = os.path.join(CODE_DIR, "assets", "deltos.ico")
 #: 入口脚本
 ENTRY_FILE: str = os.path.join(CODE_DIR, "main.py")
 #: 兜底的解释器（当前解释器缺 PyInstaller 时使用）
@@ -54,7 +54,7 @@ FALLBACK_PYTHON: str = r"C:\Python314\python.exe"
 
 #: 明确排除的模块：绿色版用不到的 Qt 大件与标准库测试件，减小体积
 EXCLUDES: tuple = (
-    # --- Qt 大件（CC 只用 QtCore / QtGui / QtWidgets）---
+    # --- Qt 大件（DeltosInput 只用 QtCore / QtGui / QtWidgets）---
     "PySide6.QtWebEngineCore",
     "PySide6.QtWebEngineWidgets",
     "PySide6.QtWebEngineQuick",
@@ -103,45 +103,68 @@ EXCLUDES: tuple = (
 )
 
 #: 绿色版随附的「使用说明.txt」内容
-USAGE_TEXT = """CC 输入法（绿色版）
+USAGE_TEXT = """DeltosInput（绿色版）
 ===================
 
 一、这是什么
   边写边译 / 划词翻译小工具，绿色软件：不写注册表、不装 Python、不装依赖。
-  整个「CC输入法」文件夹拷到任意电脑（Windows 10/11 64 位）双击 CC输入法.exe 即可使用。
+  整个「DeltosInput」文件夹拷到任意电脑（Windows 10/11 64 位）双击 DeltosInput.exe 即可使用。
 
 二、怎么启动
-  1. 双击本目录下的 CC输入法.exe；
-  2. 系统托盘出现蓝色「CC」图标即启动成功（首次启动 Windows 可能提示防火墙，选择「允许」或直接关闭均可）；
+  1. 双击本目录下的 DeltosInput.exe；
+  2. 系统托盘出现蓝色「DeltosInput」图标即启动成功（首次启动 Windows 可能提示防火墙，选择「允许」或直接关闭均可）；
   3. 按 F9 显示/隐藏浮窗，在浮窗里输入中文，右侧实时显示英文译文，Enter 上屏并发送；
   4. 选中任意文字后按 F8 划词翻译，结果弹窗 6 秒后自动消失；
-  5. 按 F10 语音输入：按一下开始录音（状态栏显示「● 聆听中 m:ss / m:ss」），再按一下结束并识别，
-     识别文本自动填入输入框并翻译（开启「自动发送」时译文直接上屏并回车）；
-     最长录音秒数由 config.json 的 speech 里配置的语音引擎 max_seconds 决定（需先配置语音引擎，见「三、配置」）。
+  5. 按 F10 或点标题栏小麦克风图标语音输入：按一下开始录音（麦克风旁显示红色倒计时，状态栏显示
+     「● 聆听中 · 剩余 m:ss（最长 m:ss）— 再按 F10 或点麦克风结束」），再按一下（或再点麦克风）结束并识别，
+     识别文本自动填入输入框（已有文字时追加在后面，不覆盖）并翻译（开启「自动发送」时译文直接上屏并回车）；
+     最长录音秒数由 config.json 的 speech 里配置的语音引擎 max_seconds 决定。
+     【语音模型】轻量包未内置语音模型：首次点麦克风 / 按 F10 会弹出「启用语音输入」引导，点「一键下载并启用」
+     即可自动下载本地离线语音运行时 + 多语言 Whisper base 量化模型（约 165 MB，支持断点续传与 SHA256 校验），
+     下载完成后即可离线语音输入（免费、无需 API Key、录音不离开本机）；若下载了「离线完整包」，models/ 文件夹
+     已内置运行时与模型，开箱即用。也可在菜单「语音输入设置…」中改用云端 / 自建语音引擎（OpenAI、Groq、
+     SiliconFlow、本机 whisper 服务等）并检测麦克风。
+  6. 一键清空 / 恢复 / 历史回填：点标题栏「清空」清空长文本（清空前文本自动存档）；点「恢复」按输入顺序
+     找回最近 10 次文本，可连续点击逐步往前翻；更早的到「历史记录」里单击任意一条即可填回输入框重新翻译。
 
 二·补、浮窗怎么用更顺手（不挡页面）
-  - 浮窗默认只有两行输入区的紧凑高度，输入文字变多会自动增高，删减自动回落（最多 8 行）；
+  - 浮窗默认只有两行高度的紧凑形态：输入文字变多、或右侧译文变长时都会自动增高，文字下方始终保留
+    一行空余，任一侧清空后自动回落（最多 8 行，再多在各自区域内滚动）；
+  - 标题栏引擎下拉栏可切换翻译引擎（自动 / 彩云小译 / MyMemory / Google / Mozhi（Yandex） / OpenAI 兼容 /
+    已添加的自定义引擎），最底部的「＋ 自定义翻译引擎…」可打开自定义引擎管理对话框：
+    从 11 个模板（DeepL Free、LibreTranslate、Ollama、OpenAI、Gemini、Groq、Mistral、OpenRouter、
+    DeepSeek、Azure Translator、Google Cloud Translation）一键添加，或填写通用 HTTP 接口，
+    点「测试连接」确认可用后保存即生效（无需改 JSON、无需重启）；托盘菜单「翻译引擎 ▸ 自定义翻译引擎…」
+    是同一个入口；
   - 标题栏按钮都是图标，鼠标悬停会显示名称：
-      地球图标 = 翻译语言（点开选 源语言/目标语言，18 种语言按首字母顺序排列，含阿拉伯语/印地语/土耳其语/孟加拉语）
-      笑脸图标 = 插入 Emoji 表情（笑脸 / 手势 / 爱心与庆祝 / 符号与日常 4 个分类）
-      图钉图标 = 钉住（勾选后始终置顶；不勾选时点到浏览器会自动退到后面）
-      箭头图标 = 收起 / 展开（收起后只剩一条标题栏，不挡页面）
-      时钟图标 = 历史记录（以前翻译过的文本，可搜索、重新填入原文并翻译、复制译文、删除/清空）
-      ☰ 图标  = 菜单（与托盘右键同一份菜单，含「语音输入」「历史记录…」「快捷键设置…」等）
-      X 图标   = 关闭
-  - 点徽标「简体中文 ⇄ English」可一键反向；拖标题栏可移动窗口；
-  - 把鼠标移到窗口边框或四角，指针变成双向箭头时按住拖动即可调整大小；
+      地球图标   = 翻译语言（点开选 源语言/目标语言，18 种语言按首字母顺序排列，含阿拉伯语/印地语/土耳其语/孟加拉语）
+      笑脸图标   = 插入 Emoji 表情（笑脸 / 手势 / 爱心与庆祝 / 符号与日常 4 个分类）
+      小麦克风   = 语音输入（提示「语音输入（F10）」；录音时旁显红色倒计时，再点一次结束并识别）
+      清空图标   = 清空输入（退格带叉图标，一键清空输入框与译文，清空前文本自动存入恢复栈）
+      恢复图标   = 恢复上一次文本（回旋箭头图标，最多 10 次，可连续点击逐步往前翻）
+      时钟图标   = 历史记录（以前翻译过的文本，可搜索、单击任意一条填回输入框重新翻译、复制译文、删除/清空）
+      图钉图标   = 钉住（勾选后始终置顶并锁定位置与大小，不会被误拖动；不勾选时点到浏览器会自动退到后面）
+      箭头图标   = 收起 / 展开（收起后只剩一条标题栏，不挡页面）
+      ☰ 图标    = 菜单（与托盘右键同一份菜单，含「语音输入」「历史记录…」「快捷键设置…」等）
+      X 图标     = 关闭
+  - 标题栏上的按钮（钉住、折叠展开、清空、恢复、历史记录等）都不会清空或重置你已输入的文本；
+  - 点徽标「简体中文 ⇄ English」可一键反向；拖标题栏可移动窗口（钉住锁定后不可拖动）；
+  - 未钉住时把鼠标移到窗口边框或四角，指针变成双向箭头时按住拖动即可调整大小；
   - 阿拉伯语等从右向左书写的语言会自动右对齐显示。
 
 三、配置
   config.json 就在本目录（exe 旁边），改完保存即可生效（热键需重启程序）。
   - float_hotkey / select_hotkey / voice_hotkey：浮窗 / 划词 / 语音输入热键，默认 F9 / F8 / F10；
   - source_lang / target_lang：翻译方向，默认 zh-CN -> en；
-  - engine：auto（默认，自动回退）/ caiyun / mymemory / google / openai；
+  - engine：auto（默认，自动回退）/ caiyun / mymemory / google / mozhi / openai，或自定义引擎的 key；
   - 使用 OpenAI 兼容接口：填 openai.base_url / api_key / model；
-  - 语音输入（可选）：填 speech.openai.base_url / api_key / model（默认 https://api.openai.com/v1、whisper-1），
-    也可在 speech.custom_engines 里添加其它 OpenAI 兼容或通用 HTTP 语音引擎；
-    speech.openai.max_seconds 为单次最长录音秒数（5~300，默认 60）。
+  - 语音输入（推荐在菜单「语音输入设置…」中配置，保存即生效）：
+    · speech.local：本地离线语音（sherpa-onnx + Whisper base 多语言 int8 模型），enabled=true 且模型就绪时
+      可用；models_dir 留空表示程序目录下的 models/；max_seconds 默认 60（5~300）；threads=0 自动；mirror 可填
+      下载镜像前缀（例如 https://ghproxy.net/）；
+    · speech.openai：云端 / 自建 OpenAI 兼容 /audio/transcriptions（默认 https://api.openai.com/v1、whisper-1）；
+    · speech.custom_engines：其它 OpenAI 兼容或通用 HTTP 语音引擎；
+    · speech.engine：auto（默认，本地优先，其次已配置的云端引擎）/ local / openai / 自定义 key。
   - 翻译历史记录保存在本目录的 history.json（最多 100 条，删除该文件即清空历史）。
 
 四、开机自启动
@@ -150,64 +173,101 @@ USAGE_TEXT = """CC 输入法（绿色版）
 
 五、卸载
   本软件不写注册表、不在系统目录留文件：
-  - 直接删除整个「CC输入法」文件夹即卸载完成；
+  - 直接删除整个「DeltosInput」文件夹即卸载完成；
   - 若开过开机自启动，请先在菜单里取消勾选（或手动删除
-    %APPDATA%\\Microsoft\\Windows\\Start Menu\\Programs\\Startup\\CC输入法.lnk）。
+    %APPDATA%\\Microsoft\\Windows\\Start Menu\\Programs\\Startup\\DeltosInput.lnk）。
 
 六、说明
-  - 翻译走网络（彩云小译 / MyMemory / Google 免费接口自动回退），首次使用需联网；
-  - 免费接口偶尔限流，此时会自动切换到下一个引擎，稍等片刻即可。
+  - 翻译走网络（彩云小译 / Mozhi（Yandex） / MyMemory / Google 免费接口自动回退），首次使用需联网；
+  - 本地语音模型为第三方开源权重（sherpa-onnx 运行时 Apache-2.0；Whisper base 模型 MIT），首次下载需联网，
+    存放于本目录 models/ 文件夹；离线完整包已内置，更新软件时整包替换即可；云端语音引擎仍需自备 API Key；
+  - 免费接口偶尔限流，此时会自动切换到下一个引擎，稍等片刻即可；Mozhi 为社区维护的免费代理，
+    zh-TW 会按简体中文输出，需要繁体或更高质量请添加 DeepL / Azure / Google Cloud 等自定义引擎。
 """
 
 #: 绿色版随附的英文使用说明（Usage_EN.txt），与中文「使用说明.txt」内容对应
-USAGE_TEXT_EN = """CC Input (Portable Edition)
+USAGE_TEXT_EN = """DeltosInput (Portable Edition)
 ===========================
 
 1. What is this
   A tiny "write & translate" / "translate selection" tool for Windows 10/11 (64-bit).
   Portable: no registry entries, no Python, no dependencies. Copy the whole folder
-  to any PC and double-click CC输入法.exe.
+  to any PC and double-click DeltosInput.exe.
 
 2. Getting started
-  1) Double-click CC输入法.exe in this folder.
-  2) A blue "CC" icon appears in the system tray (Windows Firewall may ask once on
+  1) Double-click DeltosInput.exe in this folder.
+  2) A blue "DeltosInput" icon appears in the system tray (Windows Firewall may ask once on
      first launch - "Allow" or simply close the prompt).
   3) Press F9 to show/hide the floating window. Type Chinese in the box; the English
      translation appears on the right in real time. Press Enter to paste it and send.
   4) Select any text and press F8 to translate the selection; the popup closes by itself
      after 6 seconds.
-  5) Press F10 for voice input: press once to record (the status bar shows a live timer),
-     press again to stop and recognize; the recognized text is filled in and translated
-     (with auto-send on, the translation is pasted with Enter). The longest recording is
-     set by the speech engine's max_seconds in config.json (configure speech first, see
-     section 4).
+  5) Press F10 or click the mic icon in the title bar for voice input: press once to record
+     (a red countdown badge beside the mic shows the time left and the status bar shows a
+     live timer), press again (or click the mic again) to stop and recognize; the recognized
+     text is filled in (appended after anything already typed) and translated (with auto-send
+     on, the translation is pasted with Enter). The longest recording is set by the speech
+     engine's max_seconds in config.json.
+     SPEECH MODEL: the lightweight package does not bundle a speech model. The first time you
+     click the mic (or press F10) an "Enable Voice Input" guide pops up: click "Download & Enable"
+     to fetch the local offline speech runtime and the multilingual Whisper base quantized model
+     (about 165 MB, resumable download with SHA256 verification). After that voice input works
+     offline - free, no API key, audio never leaves your PC. The "offline" package already
+     includes runtime + model in its models/ folder. You can also switch to a cloud / self-hosted
+     engine (OpenAI, Groq, SiliconFlow, local whisper server...) and check your microphone in
+     "Speech Input Settings..." from the menu.
+  6) Clear / Restore / History: click "clear" to empty a long draft in one click (the text is
+     saved first); click "restore" to bring back the last 10 inputs in input order - click
+     repeatedly to step further back. Older texts are in History: single-click any entry to
+     load it back into the input box and re-translate.
 
 3. Floating window tips (stays out of your way)
-  - Starts at a compact two-line height; grows as you type more lines and shrinks back
-    when you delete (up to 8 lines).
+  - Starts at a compact two-line height: the window grows as you type more lines AND as the
+    translation gets longer, always keeping one spare line below the text, and shrinks back
+    when either side is cleared (up to 8 lines; longer text scrolls inside its own box).
+  - The engine drop-down in the title bar switches engines (Auto / Caiyun / MyMemory / Google /
+    Mozhi (Yandex) / OpenAI-compatible / your custom engines). Its last item,
+    "+ Custom translation engine...", opens the Engine Manager dialog: add one from 11 templates
+    (DeepL Free, LibreTranslate, Ollama, OpenAI, Gemini, Groq, Mistral, OpenRouter, DeepSeek,
+    Azure Translator, Google Cloud Translation) or fill in a generic HTTP API, click
+    "Test connection", then Save - no JSON editing, no restart. The tray menu
+    "Translation Engine > Custom translation engine..." opens the same dialog.
   - Title-bar buttons are icons; hover to see their names:
       Globe   = translation language (18 languages listed A-Z, incl. Arabic / Hindi / Turkish / Bengali)
       Smiley  = insert emoji (Smileys / Gestures / Hearts & celebration / Symbols & everyday)
-      Pin     = pin on top (when unpinned, CC steps behind your browser automatically)
+      Mic     = voice input (tooltip "Voice input (F10)"; a red countdown badge appears beside it
+                while recording; click again to stop and recognize)
+      Clear   = clear input (backspace-with-X icon; empties the box and translation, saving the text first)
+      Restore = restore previous text (curved-arrow icon; last 10 inputs, click repeatedly to step back)
+      Clock   = translation history (search, single-click an entry to refill and retranslate,
+                copy, delete, clear all)
+      Pin     = pin on top AND lock position and size (not dragged by accident); unpin to move / resize
       Chevron = collapse to / expand from the title bar
-      Clock   = translation history (search, refill and retranslate, copy, delete, clear all)
       Menu    = same menu as the tray icon (Voice Input, History..., Hotkey Settings...)
       X       = close
+  - Toolbar buttons (pin, collapse/expand, clear, restore, history, ...) never clear or reset
+    the text you have typed.
   - Click the "Chinese (Simplified) ⇄ English" badge to swap source / target language instantly.
-  - Drag the title bar to move the window; drag any border or corner to resize.
+  - Drag the title bar to move the window (disabled while pinned); drag any border or corner
+    to resize when unpinned.
   - Right-to-left languages such as Arabic are right-aligned automatically.
 
 4. Configuration
   config.json sits next to the exe. Edit and save; hotkeys take effect after a restart.
   - float_hotkey / select_hotkey / voice_hotkey : hotkeys, default F9 / F8 / F10
   - source_lang / target_lang     : translation direction, default zh-CN -> en
-  - engine                        : auto (default, smart fallback) / caiyun / mymemory / google / openai
+  - engine                        : auto (default, smart fallback) / caiyun / mymemory / google / mozhi / openai, or a custom engine key
   - ui.lang                       : auto (default, follow system) / zh / en  (interface language)
   - OpenAI-compatible engine      : fill openai.base_url / api_key / model
-  - Voice input (optional)        : fill speech.openai.base_url / api_key / model
-    (default https://api.openai.com/v1, whisper-1), or add other OpenAI-compatible / generic
-    HTTP speech engines under speech.custom_engines. speech.openai.max_seconds sets the longest
-    recording in seconds (5-300, default 60).
+  - Voice input (best configured in "Speech Input Settings..." from the menu; applies on save):
+    * speech.local   : local offline speech (sherpa-onnx + Whisper base multilingual int8 model);
+                       available when enabled=true and the model is present; models_dir empty means
+                       models/ next to the exe; max_seconds default 60 (5-300); threads=0 = auto;
+                       mirror = optional download mirror prefix (e.g. https://ghproxy.net/).
+    * speech.openai  : cloud / self-hosted OpenAI-compatible /audio/transcriptions
+                       (default https://api.openai.com/v1, whisper-1).
+    * speech.custom_engines : other OpenAI-compatible or generic HTTP speech engines.
+    * speech.engine  : auto (default: local first, then configured cloud engines) / local / openai / custom key.
   - Translation history is saved to history.json next to the exe (up to 100 entries;
     delete the file to reset).
 
@@ -219,13 +279,19 @@ USAGE_TEXT_EN = """CC Input (Portable Edition)
   This app writes no registry entries and leaves no files in system folders:
   - Simply delete this whole folder, and
   - if you enabled "Launch at Startup", uncheck it first in the menu (or delete
-    %APPDATA%\\Microsoft\\Windows\\Start Menu\\Programs\\Startup\\CC输入法.lnk).
+    %APPDATA%\\Microsoft\\Windows\\Start Menu\\Programs\\Startup\\DeltosInput.lnk).
 
 7. Notes
-  - Translation needs the internet (free Caiyun / MyMemory / Google endpoints with
+  - Translation needs the internet (free Caiyun / Mozhi (Yandex) / MyMemory / Google endpoints with
     automatic fallback); the first use requires a connection.
-  - Free endpoints are occasionally rate-limited; CC switches to the next engine
-    automatically - just wait a moment.
+  - The local speech model is third-party open-source weights (sherpa-onnx runtime Apache-2.0;
+    Whisper base model MIT). The first download needs the internet and is stored in models/ next to
+    the exe. The offline package already bundles it - replace the whole folder when upgrading.
+    Cloud speech engines still need your own API key.
+  - Free endpoints are occasionally rate-limited; DeltosInput switches to the next engine
+    automatically - just wait a moment. Mozhi is a community-run free proxy and maps zh-TW to
+    Simplified Chinese; add DeepL / Azure / Google Cloud (or another custom engine) for Traditional
+    Chinese or higher quality.
 """
 
 
@@ -470,7 +536,7 @@ def main() -> int:
     import i18n  # noqa: PLC0415 - 仅命令行入口需要
 
     i18n.ensure_utf8_streams()
-    parser = argparse.ArgumentParser(description="构建 CC 输入法绿色版（PyInstaller onedir）")
+    parser = argparse.ArgumentParser(description="构建 DeltosInput绿色版（PyInstaller onedir）")
     parser.add_argument(
         "--keep-tmp",
         action="store_true",

@@ -1,8 +1,8 @@
-"""CC 输入法 —— 应用入口。
+"""DeltosInput —— 应用入口。
 
 职责：
 - 单实例校验（CreateMutexW）
-- 产品图标加载（assets/cc.ico，缺失时现场绘制）
+- 产品图标加载（assets/deltos.ico，缺失时现场绘制）
 - 托盘图标与右键菜单（与浮窗共用同一份菜单）
 - 全局热键线程（默认 F9 浮窗 / F8 划词，均为单键，注册失败时自动回退）
 - 热键线程 -> Qt 主线程的信号桥
@@ -31,7 +31,7 @@ import ctypes
 from ctypes import wintypes
 from typing import Any, Dict, List, Optional, Tuple
 
-from PySide6.QtCore import QObject, Qt, QThreadPool, Signal
+from PySide6.QtCore import QObject, QPoint, Qt, QThreadPool, QTimer, Signal
 from PySide6.QtGui import (
     QAction,
     QActionGroup,
@@ -61,7 +61,9 @@ import menu_glass
 import shortcut
 import speech
 import themes
+import ui_engines
 import ui_float
+import ui_speech
 import win_input
 from hotkey import HotkeyThread
 from ui_float import FloatWindow, PoolTask, configure_pool
@@ -72,11 +74,11 @@ from ui_popup import PopupWindow
 # ---------------------------------------------------------------------------
 # 产品信息
 # ---------------------------------------------------------------------------
-APP_NAME = "CC"
+APP_NAME = "DeltosInput"
 APP_VERSION = engines.APP_VERSION
-APP_TITLE = "CC · 边写边译"
+APP_TITLE = "DeltosInput · 边写边译"
 
-MUTEX_NAME = "Global\\CC_IME_SingleInstance"
+MUTEX_NAME = "Global\\DeltosInput_SingleInstance"
 ERROR_ALREADY_EXISTS = 183
 
 def _icon_dirs() -> List[str]:
@@ -180,7 +182,7 @@ def _dedupe_keys(keys: List[str]) -> List[str]:
 # 产品图标
 # ---------------------------------------------------------------------------
 def _painted_icon() -> QIcon:
-    """现场绘制 64x64 图标（圆角蓝底 + 白色「CC」）。
+    """现场绘制 64x64 图标（圆角蓝底 + 白色「D」）。
 
     Returns:
         绘制出来的图标。
@@ -197,7 +199,7 @@ def _painted_icon() -> QIcon:
     font.setPixelSize(26)
     font.setBold(True)
     painter.setFont(font)
-    painter.drawText(pixmap.rect(), Qt.AlignmentFlag.AlignCenter, "CC")
+    painter.drawText(pixmap.rect(), Qt.AlignmentFlag.AlignCenter, "D")
     painter.end()
     return QIcon(pixmap)
 
@@ -205,7 +207,7 @@ def _painted_icon() -> QIcon:
 def load_app_icon() -> QIcon:
     """加载产品图标。
 
-    优先 ``assets/cc.ico``，其次 ``assets/cc_256.png``；都不存在或加载失败时
+    优先 ``assets/deltos.ico``，其次 ``assets/deltos_256.png``；都不存在或加载失败时
     退回 :func:`_painted_icon` 现场绘制。
 
     图标目录按 :func:`_icon_dirs` 的顺序查找，因此源码运行与 PyInstaller 打包
@@ -215,7 +217,7 @@ def load_app_icon() -> QIcon:
         可用的 QIcon（不会返回空图标）。
     """
     for directory in _icon_dirs():
-        for filename in ("cc.ico", "cc_256.png"):
+        for filename in ("deltos.ico", "deltos_256.png"):
             path = os.path.join(directory, filename)
             if not os.path.exists(path):
                 continue
@@ -267,10 +269,13 @@ class AppController(QObject):
         self._action_autostart: Optional[QAction] = None
         self._action_shortcut: Optional[QAction] = None
         self._action_hotkeys: Optional[QAction] = None
+        self._action_speech: Optional[QAction] = None
         self._action_direction_auto: Optional[QAction] = None
         self._hotkey_dialog: Optional[HotkeyDialog] = None
         self._history_dialog: Optional[HistoryDialog] = None
         self._engine_group: Optional[QActionGroup] = None
+        self._engine_menu: Optional[QMenu] = None
+        self._action_engine_custom: Optional[QAction] = None
         self._src_lang_group: Optional[QActionGroup] = None
         self._tgt_lang_group: Optional[QActionGroup] = None
         self._theme_group: Optional[QActionGroup] = None
@@ -284,6 +289,8 @@ class AppController(QObject):
         self._select_busy: bool = False
         #: 是否已连接系统深浅色变化信号（仅 start() 连接，shutdown() 断开）
         self._color_scheme_connected: bool = False
+        #: 「启用语音输入」引导对话框是否正在显示（防止重入）
+        self._speech_setup_open: bool = False
 
         # 首次启动（direction_auto=True）按系统语言套用默认翻译方向
         self._apply_auto_direction()
@@ -301,6 +308,9 @@ class AppController(QObject):
         self.hotkey_bound.connect(self._on_hotkey_bound_ui)
         self.hotkey_failed.connect(self._on_hotkey_failed_ui)
         self.float_window.history_requested.connect(self._on_menu_history)
+        self.float_window.custom_engine_requested.connect(self._on_menu_custom_engines)
+        self.float_window.voice_setup_requested.connect(self._on_voice_setup_requested)
+        self.float_window.mic_error_occurred.connect(self._on_mic_error)
 
         self._build_menu()
         self._build_tray()
@@ -327,19 +337,10 @@ class AppController(QObject):
         menu.addSeparator()
 
         # ---- 翻译与界面设置（子菜单） ----
-        # 翻译引擎（互斥勾选）
+        # 翻译引擎（互斥勾选）+ 底部「自定义翻译引擎…」入口
         engine_menu = menu.addMenu(i18n.t("menu.engine"))
-        self._engine_group = QActionGroup(self)
-        self._engine_group.setExclusive(True)
-        self._engine_actions = {}
-        for key, label in engines.ENGINE_LABELS.items():
-            action = QAction(i18n.engine_label(key, label), self)
-            action.setCheckable(True)
-            action.setData(key)
-            self._engine_group.addAction(action)
-            engine_menu.addAction(action)
-            self._engine_actions[key] = action
-        self._engine_group.triggered.connect(self._on_menu_engine_triggered)
+        self._engine_menu = engine_menu
+        self._populate_engine_menu()
 
         # 翻译语言（源语言 / 目标语言各自互斥勾选，任意两种语言可互译）
         lang_menu = menu.addMenu(i18n.t("menu.lang"))
@@ -403,6 +404,8 @@ class AppController(QObject):
         # ---- 快捷键设置 ----
         self._action_hotkeys = menu.addAction(i18n.t("menu.hotkeys"))
         self._action_hotkeys.triggered.connect(self._on_menu_hotkeys)
+        self._action_speech = menu.addAction(i18n.t("menu.speech_settings"))
+        self._action_speech.triggered.connect(self._on_menu_speech_settings)
 
         menu.addSeparator()
 
@@ -443,6 +446,73 @@ class AppController(QObject):
 
         self._menu = menu
         self.float_window.set_context_menu(menu)
+
+    def _populate_engine_menu(self) -> None:
+        """填充「翻译引擎」子菜单：全部引擎（互斥勾选）+ 分隔线 + 自定义引擎入口。"""
+        menu = self._engine_menu
+        if menu is None:
+            return
+        menu.clear()
+        self._engine_group = QActionGroup(self)
+        self._engine_group.setExclusive(True)
+        self._engine_actions = {}
+        for key, label in engines.ENGINE_LABELS.items():
+            action = QAction(i18n.engine_label(key, label), self)
+            action.setCheckable(True)
+            action.setData(key)
+            self._engine_group.addAction(action)
+            menu.addAction(action)
+            self._engine_actions[key] = action
+        self._engine_group.triggered.connect(self._on_menu_engine_triggered)
+        menu.addSeparator()
+        self._action_engine_custom = menu.addAction(i18n.t("menu.engine_custom"))
+        self._action_engine_custom.triggered.connect(self._on_menu_custom_engines)
+
+    def _rebuild_engine_actions(self) -> None:
+        """自定义引擎增删改后重建「翻译引擎」子菜单并刷新勾选状态。"""
+        self._populate_engine_menu()
+        self._refresh_menu()
+
+    def _on_menu_custom_engines(self) -> None:
+        """打开「自定义翻译引擎」管理对话框；保存后写入配置并热刷新引擎列表。"""
+        dialog = ui_engines.EngineManagerDialog(
+            self._dialog_parent(),
+            self._cfg.get("custom_engines") or [],
+            self._theme_pref(),
+        )
+        try:
+            accepted = dialog.exec() == QDialog.DialogCode.Accepted
+            specs = dialog.specs() if accepted else []
+            select_key = dialog.selected_key() if accepted else ""
+        finally:
+            dialog.deleteLater()
+        if not accepted:
+            return
+        self._save_custom_engines(specs, select_key)
+
+    def _save_custom_engines(self, specs: List[Dict[str, Any]], select_key: str = "") -> None:
+        """保存自定义引擎列表：写配置、重新注册引擎、刷新菜单与浮窗下拉框。
+
+        Args:
+            specs: 校验后的 ``custom_engines`` 列表。
+            select_key: 保存后希望选中的引擎 key（通常是刚编辑的条目）。
+        """
+        self._cfg["custom_engines"] = list(specs)
+        engines.configure_custom_engines(self._cfg["custom_engines"])
+        current = str(self._cfg.get("engine", "auto") or "auto")
+        if current != "auto" and current not in engines.ENGINES:
+            current = "auto"
+        if select_key and select_key in engines.ENGINES:
+            current = select_key
+        self._cfg["engine"] = current
+        try:
+            config.save_config(self._cfg)
+        except Exception:  # noqa: BLE001 - 保存失败不影响本次使用
+            pass
+        self._rebuild_engine_actions()
+        self.float_window.refresh_engines(current)
+        if self.float_window.isVisible():
+            self.float_window.retranslate()
 
     def _rebuild_menu(self) -> None:
         """按当前界面语言重建右键菜单（切换语言后调用），并挂回托盘与浮窗。"""
@@ -733,15 +803,33 @@ class AppController(QObject):
             dialog.deleteLater()
 
     def _on_menu_history(self) -> None:
-        """菜单 / 浮窗「历史记录」：打开历史记录对话框；选「填入原文」后回填浮窗并立即重译。"""
+        """菜单 / 浮窗「历史记录」：打开历史记录对话框。
+
+        单击任意记录立即回填浮窗并重译（对话框保持打开，可继续浏览 / 复制 / 删除）；
+        点「填入原文」或双击则回填后关闭对话框。
+        """
+        # 在对话框弹出前记下上屏目标窗口（对话框激活后前台窗口会变成对话框自身）
+        target_hwnd = self.float_window.target_window() or win_input.get_foreground_window()
         dialog = HistoryDialog(self._dialog_parent(), self._theme_pref())
         self._history_dialog = dialog
+        filled: Dict[str, Any] = {"id": None}
+
+        def _fill(entry: Any) -> None:
+            if not isinstance(entry, dict):
+                return
+            if not self.float_window.isVisible():
+                self.float_window.activate(target_hwnd)
+            self.float_window.recall_history(entry)
+            filled["id"] = entry.get("id")
+
+        dialog.entry_activated.connect(_fill)
         try:
-            if dialog.exec() == QDialog.DialogCode.Accepted:
-                entry = dialog.chosen_entry()
-                if entry is not None:
-                    self.float_window.activate(win_input.get_foreground_window())
-                    self.float_window.recall_history(entry)
+            dialog.exec()
+            entry = dialog.chosen_entry()
+            if entry is not None and entry.get("id") != filled["id"]:
+                _fill(entry)
+            if filled["id"] is not None and self.float_window.isVisible():
+                self.float_window.raise_()
         finally:
             self._history_dialog = None
             dialog.deleteLater()
@@ -1027,7 +1115,7 @@ class AppController(QObject):
 
         绿色软件：不读写注册表，只在
         ``%APPDATA%\\Microsoft\\Windows\\Start Menu\\Programs\\Startup`` 下增删
-        ``CC输入法.lnk``（见 :mod:`autostart`）。
+        ``DeltosInput.lnk``（见 :mod:`autostart`）。
 
         Args:
             checked: 是否勾选。
@@ -1045,7 +1133,7 @@ class AppController(QObject):
     def _on_create_shortcut(self) -> None:
         """菜单「创建桌面快捷方式」：在桌面创建指向当前程序的快捷方式。
 
-        默认名 ``CC输入法``、用程序自带图标；可在 ``config.json`` 的 ``shortcut`` 段自定义
+        默认名 ``DeltosInput``、用程序自带图标；可在 ``config.json`` 的 ``shortcut`` 段自定义
         ``name``（快捷方式名）与 ``icon``（.ico / .exe 图标文件）。
         """
         section = self._cfg.get("shortcut")
@@ -1100,7 +1188,7 @@ class AppController(QObject):
             )
 
     def _show_about(self) -> None:
-        """菜单「关于 CC」：展示产品信息、当前引擎与热键。"""
+        """菜单「关于 DeltosInput」：展示产品信息、当前引擎与热键。"""
         float_key, select_key, voice_key = self._display_keys()
         engine_key = str(self._cfg.get("engine", "auto") or "auto")
         engine_label = engines.engine_label(engine_key, engines.ENGINE_LABELS.get(engine_key, engine_key))
@@ -1139,8 +1227,101 @@ class AppController(QObject):
         QThreadPool.globalInstance().start(PoolTask(self._select_worker))
 
     def _on_voice_toggle(self) -> None:
-        """语音输入热键 / 菜单：空闲时开始录音，录音中再按一次结束并识别（识别结果自动翻译并发送）。"""
+        """语音输入热键 / 菜单：空闲时开始录音，录音中再按一次结束并识别（识别结果自动翻译并发送）。
+
+        没有任何可用语音引擎（轻量包首次使用、未配云端引擎）时，先弹出「启用语音输入」
+        引导（一键下载本地模型）；安装完成后自动开始录音。
+        """
+        if self.float_window.voice_state() == "idle" and not speech.available_engines():
+            if self._show_speech_setup():
+                self.float_window.toggle_voice(win_input.get_foreground_window())
+            return
         self.float_window.toggle_voice(win_input.get_foreground_window())
+
+    # -- 语音设置 / 首次引导 ----------------------------------------------
+    def _apply_speech_settings(self, new_cfg: Dict[str, Any]) -> None:
+        """保存语音配置：写回 config.json 并重新注册语音引擎（立即生效）。
+
+        Args:
+            new_cfg: 新的 ``speech`` 配置段（来自语音设置 / 引导对话框）。
+        """
+        if not isinstance(new_cfg, dict):
+            return
+        self._cfg["speech"] = new_cfg
+        speech.configure_speech(new_cfg)
+        try:
+            config.save_config(self._cfg)
+        except Exception:  # noqa: BLE001 - 保存失败不影响本次使用
+            pass
+
+    def _on_menu_speech_settings(self) -> None:
+        """菜单「语音输入设置…」：打开语音设置对话框，保存后立即生效。"""
+        dialog = ui_speech.SpeechSettingsDialog(
+            self._dialog_parent(), self._cfg.get("speech") or {}, self._theme_pref()
+        )
+        try:
+            accepted = dialog.exec() == QDialog.DialogCode.Accepted
+            new_cfg = dialog.result_settings() if accepted else None
+        finally:
+            dialog.deleteLater()
+        if accepted and isinstance(new_cfg, dict):
+            self._apply_speech_settings(new_cfg)
+
+    def _show_speech_setup(self) -> bool:
+        """弹出「启用语音输入」引导；返回本地语音是否已就绪。
+
+        Returns:
+            对话框关闭后本地语音可用返回 True（调用方据此自动开始录音）。
+        """
+        if self._speech_setup_open:
+            return False
+        self._speech_setup_open = True
+        try:
+            dialog = ui_speech.SpeechSetupDialog(
+                self._dialog_parent(), self._cfg.get("speech") or {}, self._theme_pref()
+            )
+            dialog.settings_changed.connect(self._apply_speech_settings)
+            try:
+                dialog.exec()
+                installed = dialog.is_installed()
+            finally:
+                dialog.deleteLater()
+        finally:
+            self._speech_setup_open = False
+        if installed:
+            speech.configure_speech(self._cfg.get("speech") or {})
+        return bool(installed)
+
+    def _on_voice_setup_requested(self) -> None:
+        """浮窗麦克风按钮触发且没有可用语音引擎：延迟到事件循环再弹引导（避免重入录音状态）。"""
+        QTimer.singleShot(0, self._run_voice_setup_from_float)
+
+    def _run_voice_setup_from_float(self) -> None:
+        """浮窗麦克风按钮的语音引导流程：弹出引导，安装完成后自动开始录音。"""
+        if self.float_window.voice_state() != "idle":
+            return
+        if speech.available_engines():
+            self.float_window.toggle_voice(0)
+            return
+        if self._show_speech_setup():
+            self.float_window.toggle_voice(0)
+
+    def _on_mic_error(self, error: str) -> None:
+        """打开麦克风失败：显示麦克风检测引导（含「打开语音设置…」入口）。
+
+        Args:
+            error: 录音器返回的错误文案。
+        """
+        box = QMessageBox(self._dialog_parent())
+        box.setIcon(QMessageBox.Icon.Warning)
+        box.setWindowTitle(i18n.t("voice.mic.err_title"))
+        box.setText(i18n.t("voice.mic.err_title"))
+        box.setInformativeText(i18n.t("voice.mic.err_guide", error=error))
+        open_btn = box.addButton(i18n.t("voice.mic.open_settings"), QMessageBox.ButtonRole.AcceptRole)
+        box.addButton(i18n.t("voice.mic.dismiss"), QMessageBox.ButtonRole.RejectRole)
+        box.exec()
+        if box.clickedButton() is open_btn:
+            self._on_menu_speech_settings()
 
     def _select_worker(self) -> None:
         """后台线程：取选中文本 -> 检测语言 -> 翻译 -> 投递弹窗内容。
@@ -1249,10 +1430,41 @@ def _run_check(app: QApplication, controller: AppController) -> int:
         app.processEvents()
         assert not float_window.is_collapsed() and float_window.height() >= expanded_height - 2, "展开未恢复"
         pinned0 = float_window.is_pinned()
+        float_window._input_edit.setPlainText("钉住测试文本")
+        app.processEvents()
         float_window.set_pinned(not pinned0)
         app.processEvents()
+        assert float_window._input_edit.toPlainText() == "钉住测试文本", "切换钉住清空了输入文本"
+        assert float_window._edges_at(QPoint(1, 1)) == 0, "钉住后仍可拖动缩放边框"
         float_window.set_pinned(pinned0)
         app.processEvents()
+        assert float_window._input_edit.toPlainText() == "钉住测试文本", "取消钉住清空了输入文本"
+        assert not float_window.is_pinned() or float_window._edges_at(QPoint(1, 1)) == 0
+
+        # 清空 / 恢复自检（临时切到同语言方向避免触发真实网络翻译，稍后统一恢复方向）
+        float_window._cfg["source_lang"] = "zh-CN"
+        float_window._cfg["target_lang"] = "zh-CN"
+        float_window.refresh_lang_badge()
+        float_window.activate(0)
+        float_window._recent_texts.clear()
+        float_window._restore_index = 0
+        float_window._input_edit.setPlainText("第一条")
+        assert float_window.clear_input() is True
+        assert float_window._input_edit.toPlainText() == ""
+        float_window._input_edit.setPlainText("第二条")
+        assert float_window.clear_input() is True
+        assert float_window.recent_texts() == ["第一条", "第二条"], "清空未把文本存入恢复栈"
+        assert float_window.restore_recent() is True
+        assert float_window._input_edit.toPlainText() == "第二条", "恢复未取回最近一次文本"
+        assert float_window.restore_recent() is True
+        assert float_window._input_edit.toPlainText() == "第一条", "恢复未按输入顺序继续回退"
+        assert float_window._voice_btn.toolTip() == i18n.t(
+            "float.tip.voice", key=float_window._voice_hotkey_label()
+        ), "麦克风按钮提示异常"
+        assert float_window._clear_btn.toolTip() == i18n.t("float.tip.clear"), "清空按钮提示异常"
+        assert float_window._restore_btn.toolTip().startswith(
+            i18n.t("float.tip.restore").split("（")[0].split(" (")[0]
+        ), "恢复按钮提示异常"
         float_window.hide()
         app.processEvents()
 
@@ -1277,16 +1489,20 @@ def _run_check(app: QApplication, controller: AppController) -> int:
         # 可选联网探针：CC_CHECK_TRANSLATE=1 时真实翻译一句（zh -> ms，走 MyMemory），
         # 用于验证打包后的 exe 内引擎与网络栈可用。
         if os.environ.get("CC_CHECK_TRANSLATE") == "1":
-            result = engines.translate_with_fallback("你好，欢迎使用 CC 输入法。", "zh-CN", "ms", "auto")
+            result = engines.translate_with_fallback("你好，欢迎使用 DeltosInput。", "zh-CN", "ms", "auto")
             print("[check] translate: %s | %s | %.0fms" % (result.engine_key, result.text, result.elapsed_ms))
 
-        # 界面语言切换自检：切到 English 再切回原设置（config 复原）
+        # 界面语言切换自检：先切中文再切到 English，最后切回原设置（config 复原）
+        # 先切中文是为了保证下一步切 English 一定发生语言切换并重置状态栏文案
+        # （配置本来就是英文界面时，直接 apply_ui_language("en") 不会重置状态栏）。
         ui_cfg0 = controller._cfg.get("ui")
         lang0 = str(ui_cfg0.get("lang", "auto") if isinstance(ui_cfg0, dict) else "auto")
+        controller.apply_ui_language("zh")
+        app.processEvents()
         controller.apply_ui_language("en")
         app.processEvents()
         assert "Open Floating Window" in controller._action_float.text(), "英文菜单未生效"
-        assert float_window.windowTitle() == "CC · Write & Translate", "英文标题未生效"
+        assert float_window.windowTitle() == "DeltosInput · Write & Translate", "英文标题未生效"
         assert float_window._status.text() == "Ready", "英文状态栏未生效"
         controller.apply_ui_language(lang0)
         app.processEvents()
@@ -1354,18 +1570,102 @@ def _run_check(app: QApplication, controller: AppController) -> int:
         assert history_dialog.entry_count() == 1, "历史记录搜索大小写不敏感匹配失败"
         history_dialog.set_query("no-such-text")
         assert history_dialog.entry_count() == 0, "历史记录搜索过滤失败"
+        # 单击记录直接填入：entry_activated 携带该条记录
+        history_dialog.set_query("")
+        activated = []
+        history_dialog.entry_activated.connect(activated.append)
+        assert history_dialog.activate_row(0) is True
+        assert len(activated) == 1 and activated[0]["text"] == "你好 😀", "单击历史记录未触发填入"
         history_dialog.deleteLater()
         app.processEvents()
 
         # Emoji 面板与新增图标自检（不写配置）
         assert float_window._emoji_panel.emoji_buttons(), "Emoji 面板为空"
-        for kind in ("emoji", "history"):
+        for kind in ("emoji", "history", "mic", "clear", "restore"):
             assert not ui_float._paint_icon(kind, "#6B7280").isNull(), "图标 %s 绘制失败" % kind
         assert len(engines.LANGUAGES) == 18, "语言数量异常"
         assert engines.is_rtl("ar") and not engines.is_rtl("en"), "RTL 判定异常"
         assert [a.data() for a in float_window._lang_src_menu.actions()] == list(
             engines.LANGUAGE_MENU_ORDER
         ), "语言菜单未按首字母顺序排列"
+
+        # v0.6.0 自检：自定义翻译引擎对话框 / 入口 / Mozhi / 译文侧自适应高度
+        assert "mozhi" in engines.ENGINES and "mozhi" in engines.AUTO_ORDER, "Mozhi 引擎未注册"
+        engine_dialog = ui_engines.EngineManagerDialog(None, [], theme0)
+        tpl_index = engine_dialog._tpl_combo.findData("deepl_free")
+        assert tpl_index >= 0, "自定义引擎对话框缺少 DeepL 模板"
+        engine_dialog._tpl_combo.setCurrentIndex(tpl_index)
+        engine_dialog._add_from_template()
+        engine_dialog.set_field("api_key", "check:fx")
+        assert engine_dialog.save() is True, "自定义引擎对话框模板校验未通过"
+        assert engine_dialog.specs()[0]["key"] == "deepl_free", "自定义引擎对话框保存结果异常"
+        engine_dialog.deleteLater()
+        app.processEvents()
+        assert controller._action_engine_custom is not None, "菜单栏缺少自定义翻译引擎入口"
+        assert (
+            controller._engine_menu.actions()[-1].text() == i18n.t("menu.engine_custom")
+        ), "引擎子菜单底部缺少自定义入口"
+        custom_index = float_window._engine_combo.findData(ui_float._CUSTOM_ENGINE_ITEM)
+        assert custom_index == float_window._engine_combo.count() - 1, "引擎下拉底部缺少自定义入口"
+        min_body = float_window._min_body_height()
+        float_window._preview.setPlainText("\n".join("line %d" % i for i in range(6)))
+        float_window._fit_body()
+        assert float_window._body_h > min_body, "译文预览区未随内容自动增高"
+        float_window._preview.clear()
+        float_window._fit_body()
+
+        # v0.6.0 自检：本地离线语音（状态 / 引导对话框 / 语音设置对话框 / 菜单入口 / 麦克风检测）
+        import local_speech
+
+        assert controller._action_speech is not None, "菜单缺少语音输入设置"
+        assert controller._action_speech.text() == i18n.t("menu.speech_settings"), "语音设置菜单文案异常"
+        assert speech.list_microphones() == speech.list_microphones(), "麦克风检测不稳定"
+        local_cfg = dict(controller._cfg.get("speech") or {}).get("local") or {}
+        local_state = local_speech.status(local_cfg)
+        assert set(("ready", "runtime_ready", "model_ready", "models_root")) <= set(local_state), "本地语音状态缺字段"
+        setup_dialog = ui_speech.SpeechSetupDialog(None, controller._cfg.get("speech") or {}, theme0)
+        assert setup_dialog._download_btn.isEnabled(), "语音引导对话框下载按钮不可用"
+        assert local_speech.format_size(local_speech.TOTAL_DOWNLOAD_SIZE).endswith("MB"), "下载体积文案异常"
+        setup_dialog.show()
+        app.processEvents()
+        if local_state["ready"]:
+            assert setup_dialog.is_installed(), "模型已就绪时引导对话框应直接显示可用"
+        setup_dialog.reject()
+        setup_dialog.deleteLater()
+        app.processEvents()
+        settings_dialog = ui_speech.SpeechSettingsDialog(None, controller._cfg.get("speech") or {}, theme0)
+        assert settings_dialog._engine_combo.findData("auto") == 0, "语音设置缺少自动引擎选项"
+        assert settings_dialog._engine_combo.findData("local") >= 0, "语音设置缺少本地引擎选项"
+        settings_dialog.show()
+        app.processEvents()
+        settings_dialog._fields["max_seconds"].setText("1")
+        assert settings_dialog.save() is False, "语音设置未校验最长录音秒数"
+        settings_dialog._fields["max_seconds"].setText("60")
+        assert settings_dialog.save() is True, "语音设置保存校验失败"
+        saved_speech = settings_dialog.result_settings()
+        assert saved_speech["engine"] in ("auto", "local", "openai"), "语音设置引擎结果异常"
+        assert saved_speech["local"].get("enabled") is True, "语音设置本地开关异常"
+        settings_dialog.reject()
+        settings_dialog.deleteLater()
+        app.processEvents()
+        if local_state["ready"]:
+            # 本地模型已安装（离线包 / 已下载）：真实跑一遍本地识别链路（合成 0.2 秒静音 WAV，不依赖麦克风）
+            import io as _io
+            import wave as _wave
+
+            buf = _io.BytesIO()
+            with _wave.open(buf, "wb") as writer:
+                writer.setnchannels(1)
+                writer.setsampwidth(2)
+                writer.setframerate(16000)
+                writer.writeframes(b"\x00\x00" * 3200)
+            silence = buf.getvalue()
+            local_engine = speech.SPEECH_ENGINES.get("local")
+            assert local_engine is not None and local_engine.available(), "本地语音引擎未注册或不可用"
+            assert speech.max_record_seconds("local") > 0, "本地语音最长录音秒数异常"
+            text = local_engine.transcribe(silence, "zh")
+            assert isinstance(text, str), "本地语音识别返回类型异常"
+            print("[check] local speech engine OK (model=%s, silence_text=%r)" % (local_speech.MODEL_NAME, text))
 
         controller.shutdown()
     except Exception as exc:  # noqa: BLE001 - 自检失败要给出明确退出码

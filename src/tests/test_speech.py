@@ -14,8 +14,9 @@ import speech
 
 
 @pytest.fixture(autouse=True)
-def _reset_speech():
-    """每个用例前后都恢复默认语音引擎配置，避免互相污染。"""
+def _reset_speech(tmp_path, monkeypatch):
+    """每个用例前后都恢复默认语音引擎配置，并把模型目录指向空临时目录，避免互相污染。"""
+    monkeypatch.setenv("DELTOS_MODELS_DIR", str(tmp_path / "no-models"))
     speech.reset_speech_engines()
     yield
     speech.reset_speech_engines()
@@ -49,12 +50,14 @@ def test_every_engine_language_has_speech_code():
 # ---------------------------------------------------------------------------
 # 引擎配置
 # ---------------------------------------------------------------------------
-def test_configure_defaults_has_only_openai_and_is_unavailable():
+def test_configure_defaults_has_local_and_openai_but_unavailable():
     warnings = speech.configure_speech({})
     assert warnings == []
-    assert list(speech.SPEECH_ENGINES) == ["openai"]
+    assert list(speech.SPEECH_ENGINES) == ["local", "openai"]
     engine = speech.SPEECH_ENGINES["openai"]
     assert engine.available() is False  # 默认 api.openai.com 且没填 api_key
+    local = speech.SPEECH_ENGINES["local"]
+    assert local.available() is False  # 模型目录为空：本地引擎不可用
     assert speech.available_engines() == []
     assert speech.max_record_seconds() == 0
 
@@ -118,7 +121,7 @@ def test_configure_speech_custom_engine_validation_warnings():
     ]
     warnings = speech.configure_speech({"engine": "good_openai", "custom_engines": custom})
     assert len(warnings) == 8
-    assert list(speech.SPEECH_ENGINES) == ["openai", "dup", "good_openai", "good_generic"]
+    assert list(speech.SPEECH_ENGINES) == ["local", "openai", "dup", "good_openai", "good_generic"]
     assert speech.available_engines() == ["good_openai", "good_generic"]
     assert speech.max_record_seconds() == 40
     assert speech.speech_engine_label("good_openai") == "自建 Whisper"

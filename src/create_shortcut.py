@@ -1,24 +1,24 @@
-"""Create / customize the ``CC输入法.lnk`` desktop shortcut (portable: only writes a .lnk, no registry).
+"""Create / customize the ``DeltosInput.lnk`` desktop shortcut (portable: only writes a .lnk, no registry).
 
 Run with **no arguments** and it reproduces the current shortcut:
-``CC输入法.lnk`` on the desktop pointing to the portable build
-``dist/CC输入法/CC输入法.exe`` (falls back to source mode ``pythonw.exe "src/main.py"``
+``DeltosInput.lnk`` on the desktop pointing to the portable build
+``dist/DeltosInput/DeltosInput.exe`` (falls back to source mode ``pythonw.exe "src/main.py"``
 when the portable build is not present).
 
 Customize via command-line flags (values in ``config.json`` -> ``shortcut`` act as defaults;
 command-line flags win):
 
-    python create_shortcut.py                               # default: Desktop CC输入法.lnk -> portable exe
+    python create_shortcut.py                               # default: Desktop DeltosInput.lnk -> portable exe
     python create_shortcut.py --name "CC翻译"                # custom shortcut name
     python create_shortcut.py --target source               # point to source mode (pythonw + main.py)
     python create_shortcut.py --target installer            # point to the installer exe
-    python create_shortcut.py --target "D:\\Apps\\CC输入法\\CC输入法.exe"
+    python create_shortcut.py --target "D:\\Apps\\DeltosInput\\DeltosInput.exe"
     python create_shortcut.py --icon "D:\\icons\\my.ico"     # custom icon (.ico or .exe)
     python create_shortcut.py --dir "D:\\Shortcuts"          # output folder (default: current user's Desktop)
 
 Optional ``shortcut`` section in ``config.json`` (all keys optional)::
 
-    "shortcut": {"name": "CC输入法", "icon": "", "target": ""}
+    "shortcut": {"name": "DeltosInput", "icon": "", "target": ""}
 """
 
 from __future__ import annotations
@@ -37,9 +37,9 @@ CODE_DIR: str = os.path.dirname(os.path.abspath(__file__))
 #: 项目根目录（src/ 的上一级）
 PROJECT_DIR: str = os.path.dirname(CODE_DIR)
 #: 绿色版 exe
-GREEN_EXE: str = os.path.join(PROJECT_DIR, "dist", "CC输入法", "CC输入法.exe")
+GREEN_EXE: str = os.path.join(PROJECT_DIR, "dist", "DeltosInput", "DeltosInput.exe")
 #: 安装版 exe
-INSTALLER_EXE: str = os.path.join(PROJECT_DIR, "dist", "CC输入法-安装版.exe")
+INSTALLER_EXE: str = os.path.join(PROJECT_DIR, "dist", "DeltosInput-安装版.exe")
 
 
 def _config_shortcut_defaults() -> Dict[str, str]:
@@ -161,11 +161,11 @@ def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="create_shortcut.py",
         description=(
-            "在桌面创建 / 自定义「CC输入法.lnk」快捷方式（默认 = 当前快捷方式：指向绿色版 exe）"
-            " / Create or customize the CC输入法.lnk desktop shortcut (default: portable exe)"
+            "在桌面创建 / 自定义「DeltosInput.lnk」快捷方式（默认 = 当前快捷方式：指向绿色版 exe）"
+            " / Create or customize the DeltosInput.lnk desktop shortcut (default: portable exe)"
         ),
     )
-    parser.add_argument("--name", default=None, help="快捷方式名称（默认 CC输入法）/ Shortcut name")
+    parser.add_argument("--name", default=None, help="快捷方式名称（默认 DeltosInput）/ Shortcut name")
     parser.add_argument(
         "--target",
         default="green",

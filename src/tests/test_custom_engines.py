@@ -86,7 +86,7 @@ def test_configure_registers_valid_and_ignores_invalid():
     # 再次配置：旧自定义引擎必须被清掉
     assert engines.configure_custom_engines([]) == []
     assert "libre" not in engines.ENGINES and "libre" not in engines.ENGINE_LABELS
-    assert list(engines.ENGINE_LABELS) == ["auto", "caiyun", "mymemory", "google", "openai"]
+    assert list(engines.ENGINE_LABELS) == ["auto", "caiyun", "mymemory", "google", "mozhi", "openai"]
 
 
 def test_custom_engine_availability_and_supports():
@@ -238,14 +238,15 @@ def test_custom_engine_joins_auto_fallback_after_builtin(monkeypatch):
         ("caiyun", "彩云小译", None, RuntimeError("caiyun down")),
         ("mymemory", "MyMemory", None, RuntimeError("mymemory down")),
         ("google", "Google", None, RuntimeError("google down")),
+        ("mozhi", "Mozhi (Yandex)", None, RuntimeError("mozhi down")),
         ("custom_a", "Custom A", "from custom", None),
     ]:
         monkeypatch.setitem(engines.ENGINES, key, Stub(key, label, result, exc))
-    monkeypatch.setattr(engines, "AUTO_ORDER", ["caiyun", "mymemory", "google"])
+    monkeypatch.setattr(engines, "AUTO_ORDER", ["caiyun", "mymemory", "google", "mozhi"])
     result = engines.translate_with_fallback("你好", "zh-CN", "fr", "auto")
     assert result.engine_key == "custom_a"
     assert result.text == "from custom"
-    assert calls == ["caiyun", "mymemory", "google", "custom_a"]
+    assert calls == ["caiyun", "mymemory", "google", "mozhi", "custom_a"]
 
 
 def test_custom_engine_explicitly_preferred_runs_first(monkeypatch):

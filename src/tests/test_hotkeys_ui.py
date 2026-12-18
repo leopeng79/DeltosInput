@@ -320,6 +320,7 @@ def test_menu_layout_groups_and_submenus(qapp, gui_cfg, monkeypatch):
             "界面风格",
             "",
             "快捷键设置…",
+            "语音输入设置…",
             "",
             "自动发送（上屏后按回车）",
             "开机自启动（启动文件夹快捷方式）",
@@ -327,12 +328,12 @@ def test_menu_layout_groups_and_submenus(qapp, gui_cfg, monkeypatch):
             "",
             "使用帮助",
             "打开配置文件",
-            "关于 CC",
+            "关于 DeltosInput",
             "",
             "退出",
         ]
         separators = [i for i, a in enumerate(top) if a.isSeparator()]
-        assert separators == [5, 10, 12, 16, 20]
+        assert separators == [5, 10, 13, 17, 21]
         # 子菜单：翻译引擎 / 翻译语言（含源语言、目标语言两个二级子菜单）/ 界面语言 / 界面风格
         by_text = {a.text(): a for a in top if a.text()}
         assert by_text["翻译引擎"].menu() is not None
