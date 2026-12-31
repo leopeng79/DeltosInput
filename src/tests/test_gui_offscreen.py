@@ -193,6 +193,7 @@ def test_float_window_has_all_controls(qapp, cfg):
     assert [combo.itemData(i) for i in range(combo.count())] == [
         "auto",
         "caiyun",
+        "hunyuan",
         "mymemory",
         "google",
         "mozhi",
@@ -622,7 +623,7 @@ def test_popup_window_builds_and_shows(qapp, cfg):
     assert bool(popup.windowFlags() & Qt.WindowType.WindowStaysOnTopHint)
     assert bool(popup.windowFlags() & Qt.WindowType.WindowDoesNotAcceptFocus)
     assert popup.testAttribute(Qt.WidgetAttribute.WA_ShowWithoutActivating)
-    assert popup.width() == ui_popup._POPUP_WIDTH
+    assert popup.width() == ui_popup._POPUP_MIN_WIDTH + 2 * ui_popup._SHADOW_MARGIN
 
     popup.show_content("你好世界", "Hello, world", "彩云小译 · 0.1s · 6 秒后自动关闭", 800, False)
 
@@ -1032,6 +1033,7 @@ def test_engine_change_without_text_does_not_translate(qapp, cfg, monkeypatch):
 # ---------------------------------------------------------------------------
 def test_all_engines_failed_shows_error_status(qapp, cfg, monkeypatch, paste_recorder):
     install_engine(monkeypatch, FailingEngine("caiyun", "彩云小译", "rc=1001"))
+    install_engine(monkeypatch, FailingEngine("hunyuan", "腾讯混元", "HTTP 500"))
     install_engine(monkeypatch, FailingEngine("mymemory", "MyMemory", "配额已用尽"))
     install_engine(monkeypatch, FailingEngine("google", "Google", "超时"))
     install_engine(monkeypatch, FailingEngine("mozhi", "Mozhi (Yandex)", "超时"))

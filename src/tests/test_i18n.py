@@ -52,7 +52,7 @@ def test_i18n_t_returns_localized_text_and_formats():
     i18n.set_language("en")
     assert i18n.t("menu.open_float", key="F9") == "Open Floating Window (F9)"
     assert i18n.t("no.such.key") == "no.such.key"
-    assert i18n.t("select.footer", engine="Caiyun", seconds=0.94, seconds_left=6) == (
+    assert i18n.t("instant.footer", engine="Caiyun", seconds=0.94, seconds_left=6) == (
         "Caiyun · 0.9s · closes in 6s"
     )
 
@@ -187,7 +187,7 @@ def test_controller_switches_ui_language_live_and_persists(qapp, gui_cfg):
     controller = main_module.AppController(qapp, gui_cfg)
     try:
         assert controller.float_window.windowTitle() == "DeltosInput · 边写边译"
-        assert controller.popup.windowTitle() == "划词翻译"
+        assert controller.popup.windowTitle() == "即时翻译"
 
         controller.apply_ui_language("en")
         qapp.processEvents()
@@ -197,7 +197,7 @@ def test_controller_switches_ui_language_live_and_persists(qapp, gui_cfg):
         assert "Create Desktop Shortcut" in texts
         assert "Quit" in texts
         assert controller._action_float.text() == "Open Floating Window (F9)"
-        assert controller._action_select.text() == "Translate Selection (F8)"
+        assert controller._action_select.text() == "Instant Translate (F8)"
         assert controller._action_autostart.toolTip().startswith("Launch at startup")
         # 引擎子菜单与语言子菜单：英文
         engine_texts = [a.text() for a in controller._engine_actions.values()]
@@ -207,11 +207,11 @@ def test_controller_switches_ui_language_live_and_persists(qapp, gui_cfg):
         assert "Chinese (Simplified)" in src_texts and "Chinese (Traditional)" in src_texts
         assert "Portuguese" in tgt_texts and "Vietnamese" in tgt_texts
         # 托盘 tooltip
-        assert controller._tray.toolTip() == "DeltosInput (F9 window / F8 selection / F10 voice)"
+        assert controller._tray.toolTip() == "DeltosInput (F9 window / F8 instant translate / F10 voice)"
         # 浮窗与弹窗
         assert controller.float_window.windowTitle() == "DeltosInput · Write & Translate"
         assert controller.float_window._status.text() == "Ready"
-        assert controller.popup.windowTitle() == "Selection Translation"
+        assert controller.popup.windowTitle() == "Instant Translation"
         # 界面语言子菜单勾选在 en 上
         checked = [a.data() for a in controller._ui_lang_group.actions() if a.isChecked()]
         assert checked == ["en"]
@@ -230,8 +230,8 @@ def test_controller_switches_ui_language_live_and_persists(qapp, gui_cfg):
         assert "创建桌面快捷方式" in texts and "退出" in texts
         assert controller.float_window.windowTitle() == "DeltosInput · 边写边译"
         assert controller.float_window._status.text() == "就绪"
-        assert controller.popup.windowTitle() == "划词翻译"
-        assert controller._tray.toolTip() == "DeltosInput（F9 浮窗 / F8 划词 / F10 语音）"
+        assert controller.popup.windowTitle() == "即时翻译"
+        assert controller._tray.toolTip() == "DeltosInput（F9 浮窗 / F8 即时翻译 / F10 语音）"
 
         # 非法值回退为 auto（跟随系统，不抛异常）
         controller.apply_ui_language("xx")

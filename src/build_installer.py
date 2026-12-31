@@ -20,7 +20,6 @@ from __future__ import annotations
 
 import argparse
 import os
-import shutil
 import subprocess
 import sys
 import time
@@ -142,8 +141,10 @@ def build_installer(rebuild_green: bool = False) -> int:
         % (build_green.GREEN_DIR, build_green._mb(build_green._dir_size(build_green.GREEN_DIR)))
     )
 
-    # 清理中间文件
-    shutil.rmtree(INSTALLER_WORK, ignore_errors=True)
+    # 清理中间文件（改名留存到 _build_stale/，不直接删除）
+    retired = build_green.retire_dir(INSTALLER_WORK)
+    if retired:
+        print("[build_installer] 旧中间目录已改名留存: %s" % retired)
     build_green._clean_tmp()
     print("[build_installer] 已清理中间目录: %s" % build_green.BUILD_TMP)
     return 0

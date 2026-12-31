@@ -1,10 +1,10 @@
 """语音输入相关对话框（PySide6 实现）。
 
 - :class:`SpeechSetupDialog`：首次使用引导。轻量包未内置语音模型时，点麦克风 / 按语音
-  热键弹出：检测麦克风 → 一键下载本地语音运行时与 Whisper base 多语言量化模型
-  （进度条、断点续传、SHA256 校验、镜像前缀、可取消）→ 完成后直接可用。
+  热键弹出：检测麦克风 → 一键下载本地语音运行时、Whisper small 多语言量化识别模型
+  与 Kokoro 离线朗读模型（进度条、断点续传、SHA256 校验、镜像前缀、可取消）→ 完成后直接可用。
 - :class:`SpeechSettingsDialog`：语音输入设置。麦克风检测、本地离线模型管理
-  （下载 / 删除 / 打开目录）、首选语音引擎、OpenAI 兼容云端引擎配置。
+  （下载 / 删除 / 打开目录）、朗读声音（女声 / 男声）、首选语音引擎、OpenAI 兼容云端引擎配置。
 
 两者都只读写 ``config.json → speech`` 段（由主程序负责写盘与重新注册引擎）。
 """
@@ -120,10 +120,63 @@ class _InstallWorker(QThread):
         self._installer.cancel()
 
 
+def _apply_progress(bar: QProgressBar, label: QLabel, prefix: str, payload: dict) -> None:
+    """把安装器进度字典同步到进度条与状态文案。"""
+    bar.setValue(_progress_value(payload))
+    label.setText(_progress_text(prefix, payload))
+
+
+class _SpeechDialogBase(QDialog):
+    """语音相关对话框基类：麦克风检测、打开模型目录、后台下载线程收尾。"""
+
+    def _current_local_settings(self) -> Dict[str, Any]:
+        """返回当前表单对应的 ``speech.local`` 配置段（子类实现）。"""
+        return {}
+
+    def _refresh_mic(self) -> None:
+        """检测录音设备并刷新提示文案。"""
+        names = speech.list_microphones()
+        if names:
+            self._mic_label.setText(i18n.t("voice.setup.mic_ok", count=len(names), names="、".join(names[:3])))
+        else:
+            self._mic_label.setText(i18n.t("voice.setup.mic_none"))
+
+    def _on_open_dir(self) -> None:
+        """打开模型保存目录。"""
+        _open_folder(local_speech.status(self._current_local_settings())["models_root"])
+
+    def _on_cancel_clicked(self) -> None:
+        """点击「取消下载」。"""
+        if self._worker is None:
+            return
+        button = getattr(self, "_cancel_dl_btn", None) or getattr(self, "_cancel_btn", None)
+        if button is not None:
+            button.setEnabled(False)
+        self._worker.cancel()
+
+    def _stop_worker(self) -> None:
+        """请求取消下载并等待线程退出（最多 3 秒）。"""
+        worker = self._worker
+        if worker is not None and worker.isRunning():
+            worker.cancel()
+            worker.wait(3000)
+        self._worker = None
+
+    def closeEvent(self, event: Any) -> None:  # noqa: N802 - Qt 命名
+        """关闭窗口时取消并等待后台下载线程。"""
+        self._stop_worker()
+        super().closeEvent(event)
+
+    def reject(self) -> None:  # noqa: D401 - 覆盖 QDialog
+        """Esc / 取消：停止下载并关闭。"""
+        self._stop_worker()
+        super().reject()
+
+
 # ---------------------------------------------------------------------------
 # 首次使用引导：一键下载本地语音
 # ---------------------------------------------------------------------------
-class SpeechSetupDialog(QDialog):
+class SpeechSetupDialog(_SpeechDialogBase):
     """首次点麦克风 / 按语音热键时的引导对话框。
 
     Signals:
@@ -259,15 +312,10 @@ class SpeechSetupDialog(QDialog):
         local = self._speech_cfg.get("local")
         return dict(local) if isinstance(local, dict) else {}
 
-    # -- 状态刷新 ---------------------------------------------------------
-    def _refresh_mic(self) -> None:
-        """检测录音设备并刷新提示文案。"""
-        names = speech.list_microphones()
-        if names:
-            self._mic_label.setText(i18n.t("voice.setup.mic_ok", count=len(names), names="、".join(names[:3])))
-        else:
-            self._mic_label.setText(i18n.t("voice.setup.mic_none"))
+    def _current_local_settings(self) -> Dict[str, Any]:
+        return self.local_settings()
 
+    # -- 状态刷新 ---------------------------------------------------------
     def _refresh_state(self) -> None:
         """刷新模型目录与就绪状态。"""
         st = local_speech.status(self.local_settings())
@@ -305,7 +353,7 @@ class SpeechSetupDialog(QDialog):
             self._error.setText(i18n.t("voice.setup.err_mkdir", error=exc))
             return
         self._error.setText("")
-        installer = local_speech.SpeechAssetsInstaller(self.local_settings())
+        installer = local_speech.SpeechAssetsInstaller(self.local_settings(), include_tts=True)
         worker = _InstallWorker(installer, self)
         worker.progressed.connect(self._on_progress)
         worker.succeeded.connect(self._on_success)
@@ -314,7 +362,8 @@ class SpeechSetupDialog(QDialog):
         self._worker = worker
         self._set_busy(True)
         self._progress.setValue(0)
-        self._status.setText(i18n.t("voice.setup.downloading", file="", done="0 B", total=local_speech.format_size(st["download_size"]), speed="0 B"))
+        pending = st["download_size"] + st.get("tts_download_size", 0)
+        self._status.setText(i18n.t("voice.setup.downloading", file="", done="0 B", total=local_speech.format_size(pending), speed="0 B"))
         worker.start()
 
     def _set_busy(self, busy: bool) -> None:
@@ -330,8 +379,7 @@ class SpeechSetupDialog(QDialog):
 
     def _on_progress(self, payload: dict) -> None:
         """下载线程进度 → 进度条与状态文案。"""
-        self._progress.setValue(_progress_value(payload))
-        self._status.setText(_progress_text("voice.setup", payload))
+        _apply_progress(self._progress, self._status, "voice.setup", payload)
 
     def _on_success(self, _result: dict) -> None:
         """下载并校验完成。"""
@@ -354,17 +402,7 @@ class SpeechSetupDialog(QDialog):
         self._progress.setVisible(False)
         self._status.setText(i18n.t("voice.setup.cancelled"))
 
-    def _on_cancel_clicked(self) -> None:
-        """点击「取消下载」。"""
-        if self._worker is not None:
-            self._cancel_btn.setEnabled(False)
-            self._worker.cancel()
-
     # -- 其他按钮 ---------------------------------------------------------
-    def _on_open_dir(self) -> None:
-        """打开模型保存目录。"""
-        _open_folder(local_speech.status(self.local_settings())["models_root"])
-
     def _on_settings_clicked(self) -> None:
         """在本对话框内打开语音设置；保存后同步配置并刷新状态。"""
         dialog = SpeechSettingsDialog(self, self._speech_cfg, self._theme)
@@ -384,30 +422,12 @@ class SpeechSetupDialog(QDialog):
             self._installed = False
             self._refresh_state()
 
-    def closeEvent(self, event: Any) -> None:  # noqa: N802 - Qt 命名
-        """关闭窗口时取消并等待后台下载线程。"""
-        self._stop_worker()
-        super().closeEvent(event)
-
-    def reject(self) -> None:  # noqa: D401 - 覆盖 QDialog
-        """Esc / 暂不启用：取消下载后关闭。"""
-        self._stop_worker()
-        super().reject()
-
-    def _stop_worker(self) -> None:
-        """请求取消下载并等待线程退出（最多 3 秒）。"""
-        worker = self._worker
-        if worker is not None and worker.isRunning():
-            worker.cancel()
-            worker.wait(3000)
-        self._worker = None
-
 
 # ---------------------------------------------------------------------------
 # 语音输入设置对话框
 # ---------------------------------------------------------------------------
-class SpeechSettingsDialog(QDialog):
-    """语音输入设置：麦克风检测 / 本地离线模型管理 / 首选引擎 / 云端引擎。
+class SpeechSettingsDialog(_SpeechDialogBase):
+    """语音输入设置：麦克风检测 / 本地离线模型管理 / 朗读声音 / 首选引擎 / 云端引擎。
 
     Args:
         parent: 父窗口。
@@ -433,6 +453,7 @@ class SpeechSettingsDialog(QDialog):
             "local": dict(source.get("local")) if isinstance(source.get("local"), dict) else {},
             "openai": dict(source.get("openai")) if isinstance(source.get("openai"), dict) else {},
             "custom_engines": list(source.get("custom_engines")) if isinstance(source.get("custom_engines"), list) else [],
+            "tts": dict(source.get("tts")) if isinstance(source.get("tts"), dict) else {},
         }
         self._result: Optional[Dict[str, Any]] = None
         self._worker: Optional[_InstallWorker] = None
@@ -497,7 +518,7 @@ class SpeechSettingsDialog(QDialog):
         self._cancel_dl_btn.setObjectName("dialogButton")
         self._cancel_dl_btn.setAutoDefault(False)
         self._cancel_dl_btn.setVisible(False)
-        self._cancel_dl_btn.clicked.connect(self._on_cancel_download)
+        self._cancel_dl_btn.clicked.connect(self._on_cancel_clicked)
         local_row.addWidget(self._cancel_dl_btn)
         self._rm_btn = QPushButton(i18n.t("voice.settings.local_remove"), self)
         self._rm_btn.setObjectName("dialogButton")
@@ -523,6 +544,28 @@ class SpeechSettingsDialog(QDialog):
         self._dl_status.setObjectName("engineStatus")
         self._dl_status.setWordWrap(True)
         root.addWidget(self._dl_status)
+
+        # 翻译朗读（离线语音合成）
+        tts_title = QLabel(i18n.t("voice.tts.section"), self)
+        tts_title.setObjectName("fieldLabel")
+        root.addWidget(tts_title)
+        self._tts_status = QLabel("", self)
+        self._tts_status.setObjectName("dialogDesc")
+        self._tts_status.setWordWrap(True)
+        root.addWidget(self._tts_status)
+        tts_row = QHBoxLayout()
+        tts_row.setSpacing(8)
+        self._tts_enabled = QCheckBox(i18n.t("voice.tts.enable"), self)
+        tts_row.addWidget(self._tts_enabled)
+        tts_voice_label = QLabel(i18n.t("voice.tts.voice"), self)
+        tts_voice_label.setObjectName("fieldLabel")
+        tts_row.addWidget(tts_voice_label)
+        self._voice_combo = QComboBox(self)
+        self._voice_combo.addItem(i18n.t("voice.tts.voice_female"), "female")
+        self._voice_combo.addItem(i18n.t("voice.tts.voice_male"), "male")
+        tts_row.addWidget(self._voice_combo)
+        tts_row.addStretch(1)
+        root.addLayout(tts_row)
 
         # 首选语音引擎
         engine_title = QLabel(i18n.t("voice.settings.engine_section"), self)
@@ -617,13 +660,11 @@ class SpeechSettingsDialog(QDialog):
         index = self._engine_combo.findData(engine)
         self._engine_combo.setCurrentIndex(index if index >= 0 else 0)
 
-    def _refresh_mic(self) -> None:
-        """检测录音设备并刷新提示。"""
-        names = speech.list_microphones()
-        if names:
-            self._mic_label.setText(i18n.t("voice.setup.mic_ok", count=len(names), names="、".join(names[:3])))
-        else:
-            self._mic_label.setText(i18n.t("voice.setup.mic_none"))
+        tts = self._speech["tts"]
+        self._tts_enabled.setChecked(bool(tts.get("enabled", True)))
+        voice = "male" if str(tts.get("voice", "female") or "").strip().lower() == "male" else "female"
+        voice_index = self._voice_combo.findData(voice)
+        self._voice_combo.setCurrentIndex(voice_index if voice_index >= 0 else 0)
 
     def _local_settings(self) -> Dict[str, Any]:
         """当前表单对应的 ``speech.local`` 配置（保留未在界面编辑的键）。"""
@@ -631,8 +672,11 @@ class SpeechSettingsDialog(QDialog):
         local["enabled"] = bool(self._local_enabled.isChecked())
         return local
 
+    def _current_local_settings(self) -> Dict[str, Any]:
+        return self._local_settings()
+
     def _refresh_local(self) -> None:
-        """刷新本地模型状态文案与删除按钮可用性。"""
+        """刷新本地模型 / 朗读模型状态文案与删除按钮可用性。"""
         st = local_speech.status(self._local_settings())
         if st["ready"]:
             self._local_status.setText(
@@ -649,7 +693,16 @@ class SpeechSettingsDialog(QDialog):
                     size=local_speech.format_size(local_speech.TOTAL_DOWNLOAD_SIZE),
                 )
             )
-        self._rm_btn.setEnabled(bool(st["runtime_ready"] or st["model_ready"]))
+        if st.get("tts_ready"):
+            self._tts_status.setText(i18n.t("voice.tts.ready", model=local_speech.TTS_MODEL_NAME))
+        else:
+            self._tts_status.setText(
+                i18n.t(
+                    "voice.tts.missing",
+                    size=local_speech.format_size(local_speech.TTS_ARCHIVE_SIZE),
+                )
+            )
+        self._rm_btn.setEnabled(bool(st["runtime_ready"] or st["model_ready"] or st.get("tts_ready")))
 
     def _set_downloading(self, busy: bool) -> None:
         """切换下载中 / 空闲的控件状态。"""
@@ -678,7 +731,7 @@ class SpeechSettingsDialog(QDialog):
             return
         self._error.setText("")
         self._dl_status.setText("")
-        installer = local_speech.SpeechAssetsInstaller(local)
+        installer = local_speech.SpeechAssetsInstaller(local, include_tts=True)
         worker = _InstallWorker(installer, self)
         worker.progressed.connect(self._on_progress)
         worker.succeeded.connect(self._on_download_ok)
@@ -687,13 +740,13 @@ class SpeechSettingsDialog(QDialog):
         self._worker = worker
         self._dl_progress.setValue(0)
         self._set_downloading(True)
-        self._dl_status.setText(i18n.t("voice.settings.downloading", file="", done="0 B", total=local_speech.format_size(st["download_size"]), speed="0 B"))
+        pending = st["download_size"] + st.get("tts_download_size", 0)
+        self._dl_status.setText(i18n.t("voice.settings.downloading", file="", done="0 B", total=local_speech.format_size(pending), speed="0 B"))
         worker.start()
 
     def _on_progress(self, payload: dict) -> None:
         """下载进度 → 进度条与状态文案。"""
-        self._dl_progress.setValue(_progress_value(payload))
-        self._dl_status.setText(_progress_text("voice.settings", payload))
+        _apply_progress(self._dl_progress, self._dl_status, "voice.settings", payload)
 
     def _on_download_ok(self, _result: dict) -> None:
         """下载并校验完成。"""
@@ -716,12 +769,6 @@ class SpeechSettingsDialog(QDialog):
         self._set_downloading(False)
         self._dl_progress.setVisible(False)
         self._dl_status.setText(i18n.t("voice.setup.cancelled"))
-
-    def _on_cancel_download(self) -> None:
-        """点击「取消下载」。"""
-        if self._worker is not None:
-            self._cancel_dl_btn.setEnabled(False)
-            self._worker.cancel()
 
     def _on_remove_clicked(self) -> None:
         """删除模型（先确认）。"""
@@ -753,10 +800,6 @@ class SpeechSettingsDialog(QDialog):
         self._dl_status.setText(i18n.t("voice.settings.local_removed"))
         self._refresh_local()
         return True
-
-    def _on_open_dir(self) -> None:
-        """打开模型保存目录。"""
-        _open_folder(local_speech.status(self._local_settings())["models_root"])
 
     # -- 保存 -------------------------------------------------------------
     def result_settings(self) -> Dict[str, Any]:
@@ -795,11 +838,15 @@ class SpeechSettingsDialog(QDialog):
         engine = str(self._engine_combo.currentData() or "auto")
         if engine not in ("auto", "local", "openai") and self._engine_combo.findData(engine) < 0:
             engine = "auto"
+        tts = dict(self._speech["tts"])
+        tts["enabled"] = bool(self._tts_enabled.isChecked())
+        tts["voice"] = "male" if str(self._voice_combo.currentData() or "female") == "male" else "female"
         self._result = {
             "engine": engine,
             "local": local,
             "openai": openai,
             "custom_engines": copy.deepcopy(self._speech["custom_engines"]),
+            "tts": tts,
         }
         return True
 
@@ -807,22 +854,3 @@ class SpeechSettingsDialog(QDialog):
         """「保存」按钮：校验通过后接受对话框。"""
         if self.save():
             self.accept()
-
-    # -- 收尾 -------------------------------------------------------------
-    def closeEvent(self, event: Any) -> None:  # noqa: N802 - Qt 命名
-        """关闭时取消并等待后台下载线程。"""
-        self._stop_worker()
-        super().closeEvent(event)
-
-    def reject(self) -> None:  # noqa: D401 - 覆盖 QDialog
-        """取消 / Esc：停止下载并关闭。"""
-        self._stop_worker()
-        super().reject()
-
-    def _stop_worker(self) -> None:
-        """请求取消下载并等待线程退出（最多 3 秒）。"""
-        worker = self._worker
-        if worker is not None and worker.isRunning():
-            worker.cancel()
-            worker.wait(3000)
-        self._worker = None

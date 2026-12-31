@@ -540,15 +540,15 @@ def test_openai_empty_content_raises(fake_session):
 # 注册表与顺序
 # ---------------------------------------------------------------------------
 def test_registry_contains_all_engines():
-    assert set(engines.ENGINES) == {"caiyun", "mymemory", "google", "mozhi", "openai"}
-    assert engines.AUTO_ORDER == ["caiyun", "mozhi", "mymemory", "google"]
+    assert set(engines.ENGINES) == {"caiyun", "hunyuan", "mymemory", "google", "mozhi", "openai"}
+    assert engines.AUTO_ORDER == ["hunyuan", "caiyun", "mozhi", "mymemory", "google"]
     assert engines.CACHE_MAX_SIZE == 200
 
 
-def test_build_order_auto_prefers_caiyun_first():
-    assert engines._build_order("auto")[0] == "caiyun"
+def test_build_order_auto_prefers_hunyuan_first():
+    assert engines._build_order("auto")[0] == "hunyuan"
     assert engines._build_order("mymemory")[0] == "mymemory"
-    assert engines._build_order("unknown")[0] == "caiyun"
+    assert engines._build_order("unknown")[0] == "hunyuan"
 
 
 # ---------------------------------------------------------------------------
@@ -643,6 +643,12 @@ def test_fallback_uses_next_engine_when_first_fails(monkeypatch):
 
 
 def test_fallback_all_fail_raises_with_details(monkeypatch):
+    monkeypatch.setattr(engines, "AUTO_ORDER", ["hunyuan", "caiyun", "mymemory", "google", "mozhi"])
+    monkeypatch.setitem(
+        engines.ENGINES,
+        "hunyuan",
+        FakeEngine("hunyuan", "腾讯混元", exc=engines.EngineError("HTTP 500")),
+    )
     monkeypatch.setitem(
         engines.ENGINES,
         "caiyun",
@@ -668,6 +674,7 @@ def test_fallback_all_fail_raises_with_details(monkeypatch):
         engines.translate_with_fallback("你好", "zh-CN", "en", "auto")
 
     message = str(excinfo.value)
+    assert "腾讯混元" in message
     assert "彩云小译" in message
     assert "MyMemory" in message
     assert "Google" in message
@@ -691,6 +698,7 @@ def test_fallback_preferred_engine_goes_first(monkeypatch):
 
 
 def test_fallback_skips_unavailable_engine(monkeypatch):
+    monkeypatch.setattr(engines, "AUTO_ORDER", ["caiyun"])
     caiyun = FakeEngine("caiyun", "彩云小译", result="CAIYUN")
     monkeypatch.setitem(engines.ENGINES, "caiyun", caiyun)
 
@@ -730,6 +738,7 @@ def test_fallback_returns_empty_result_for_blank_input(monkeypatch):
 # 缓存
 # ---------------------------------------------------------------------------
 def test_cache_hit_skips_engine(monkeypatch):
+    monkeypatch.setattr(engines, "AUTO_ORDER", ["caiyun"])
     engine = FakeEngine("caiyun", "彩云小译", result="Hello")
     monkeypatch.setitem(engines.ENGINES, "caiyun", engine)
 
@@ -743,6 +752,7 @@ def test_cache_hit_skips_engine(monkeypatch):
 
 
 def test_cache_key_includes_preferred_engine(monkeypatch):
+    monkeypatch.setattr(engines, "AUTO_ORDER", ["caiyun"])
     engine = FakeEngine("caiyun", "彩云小译", result="Hello")
     monkeypatch.setitem(engines.ENGINES, "caiyun", engine)
 

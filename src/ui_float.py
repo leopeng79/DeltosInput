@@ -276,6 +276,23 @@ def _paint_icon(kind: str, color: str) -> QPixmap:
         painter.drawPolyline(
             [QPointF(8.6, 3.6), QPointF(5.2, 6.4), QPointF(8.6, 9.2)]
         )
+    elif kind == "speaker":
+        # 小喇叭：实心喇叭 + 两道声波弧线（即时翻译弹窗朗读按钮用）
+        painter.setBrush(QColor(color))
+        painter.setPen(Qt.PenStyle.NoPen)
+        body = QPainterPath()
+        body.moveTo(2.2, 6.2)
+        body.lineTo(4.6, 6.2)
+        body.lineTo(7.8, 3.4)
+        body.lineTo(7.8, 12.6)
+        body.lineTo(4.6, 9.8)
+        body.lineTo(2.2, 9.8)
+        body.closeSubpath()
+        painter.drawPath(body)
+        painter.setBrush(Qt.BrushStyle.NoBrush)
+        painter.setPen(pen)
+        painter.drawArc(QRectF(7.0, 5.4, 4.6, 5.2), -55 * 16, 110 * 16)
+        painter.drawArc(QRectF(7.4, 3.4, 7.2, 9.2), -50 * 16, 100 * 16)
     elif kind == "menu":
         # 菜单（三条横线）
         for y in (4.0, 8.0, 12.0):

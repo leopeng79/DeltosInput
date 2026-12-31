@@ -4,9 +4,9 @@
 - 单实例校验（CreateMutexW）
 - 产品图标加载（assets/deltos.ico，缺失时现场绘制）
 - 托盘图标与右键菜单（与浮窗共用同一份菜单）
-- 全局热键线程（默认 F9 浮窗 / F8 划词，均为单键，注册失败时自动回退）
+- 全局热键线程（默认 F9 浮窗 / F8 即时翻译开关 / F10 语音，均为单键，注册失败时自动回退）
 - 热键线程 -> Qt 主线程的信号桥
-- 划词翻译流程的调度
+- 即时翻译流程的调度（鼠标悬停取词 / 划选松手翻译 / 朗读 / 女声男声切换 / 屏幕中央提示）
 - 菜单项：翻译语言（双向） / 引擎 / 自动发送 / 开机自启动（启动文件夹快捷方式） / 帮助 / 配置 / 关于
 
 绿色软件原则：本程序不写任何注册表项；配置写在程序同目录的 config.json；
@@ -53,6 +53,7 @@ from PySide6.QtWidgets import (
 
 import autostart
 import config
+import dictionary
 import engines
 import history
 import hotkey
@@ -65,11 +66,15 @@ import ui_engines
 import ui_float
 import ui_speech
 import win_input
+import win_mouse
+import win_uia
 from hotkey import HotkeyThread
 from ui_float import FloatWindow, PoolTask, configure_pool
 from ui_history import HistoryDialog
 from ui_hotkeys import HotkeyDialog
 from ui_popup import PopupWindow
+from ui_toast import ToastWindow
+from win_mouse import MouseWatcher
 
 # ---------------------------------------------------------------------------
 # 产品信息
@@ -111,8 +116,8 @@ ICON_DIR: str = next(
 
 #: 浮窗热键的候选回退链（单键优先，最后才退到组合键）
 FLOAT_FALLBACK_HOTKEYS: List[str] = ["F6", "F11", "Ctrl+Alt+F9"]
-#: 划词热键的候选回退链（单键优先，最后才退到组合键）
-SELECT_FALLBACK_HOTKEYS: List[str] = ["F7", "F4", "Ctrl+Alt+T"]
+#: 即时翻译开关热键的候选回退链（单键优先，最后才退到组合键）
+INSTANT_FALLBACK_HOTKEYS: List[str] = ["F7", "F4", "Ctrl+Alt+T"]
 #: 语音输入热键的候选回退链（单键优先，最后才退到组合键）
 VOICE_FALLBACK_HOTKEYS: List[str] = ["F5", "Ctrl+Alt+V"]
 
@@ -124,6 +129,11 @@ _UI_LANG_ITEMS: List[Tuple[str, str]] = [
     ("zh", "menu.ui_lang_zh"),
     ("en", "menu.ui_lang_en"),
 ]
+
+#: 划选整段翻译：每个字符额外增加的阅读时间（毫秒）
+_SELECT_READ_MS_PER_CHAR = 100
+#: 划选整段翻译自动关闭时长上限（毫秒）
+_SELECT_TIMEOUT_MAX_MS = 30000
 
 _kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
 _kernel32.CreateMutexW.argtypes = [
@@ -230,21 +240,48 @@ def load_app_icon() -> QIcon:
 # ---------------------------------------------------------------------------
 # 控制器
 # ---------------------------------------------------------------------------
+def _selection_timeout_ms(base_ms: int, selected: str, translated: str) -> int:
+    """划选整段翻译的自动关闭时长：基础时长 + 按文本长度增加的阅读时间（封顶）。
+
+    Args:
+        base_ms: 配置的基础自动关闭时长（``popup_timeout_ms``）。
+        selected: 选中的原文。
+        translated: 译文。
+
+    Returns:
+        自动关闭毫秒数：``base + max(len(原文), len(译文)) * 100``，
+        不超过 :data:`_SELECT_TIMEOUT_MAX_MS`，且不小于 ``base``。
+    """
+    base = max(800, int(base_ms or 0))
+    chars = max(len(selected or ""), len(translated or ""))
+    scaled = base + chars * _SELECT_READ_MS_PER_CHAR
+    return int(max(base, min(_SELECT_TIMEOUT_MAX_MS, scaled)))
+
+
 class AppController(QObject):
-    """协调托盘、浮窗、划词弹窗、右键菜单与全局热键。
+    """协调托盘、浮窗、即时翻译弹窗、屏幕提示、右键菜单与全局热键。
 
     Signals:
         float_toggle_requested: 热键/菜单请求显示或隐藏浮窗。
-        select_requested: 热键/菜单请求划词翻译。
-        popup_ready: 划词结果就绪 ``(原文, 主体, 底部信息, 超时ms, 是否错误)``。
+        instant_toggle_requested: 热键请求打开 / 关闭即时翻译。
+        voice_requested: 热键请求开始 / 结束语音输入。
+        hover_detected: 鼠标监听线程检测到悬停单词 ``(单词, x, y)``。
+        select_detected: 鼠标监听线程检测到划选松手 ``(x, y)``。
+        dismiss_popups: 鼠标在别处单击或离开触发点，请求关闭弹窗 ``(原因: "click" / "leave")``。
+        popup_ready: 即时翻译结果就绪 ``(原文, 主体, 底部信息, 超时ms, 是否错误, 音标, 朗读文本, 朗读语言, 类型, 序号)``。
+        speak_failed: 朗读失败 ``(错误文案)``。
         hotkey_bound: 热键绑定成功 ``(期望热键, 实际生效热键)``，从热键线程转投主线程。
         hotkey_failed: 热键绑定失败 ``(期望热键, 失败原因)``，从热键线程转投主线程。
     """
 
     float_toggle_requested = Signal()
-    select_requested = Signal()
+    instant_toggle_requested = Signal()
     voice_requested = Signal()
-    popup_ready = Signal(str, str, str, int, bool)
+    hover_detected = Signal(str, int, int)
+    select_detected = Signal(int, int)
+    dismiss_popups = Signal(str)
+    popup_ready = Signal(str, str, str, int, bool, str, str, str, str, int)
+    speak_failed = Signal(str)
     hotkey_bound = Signal(str, str)
     hotkey_failed = Signal(str, str)
 
@@ -287,6 +324,13 @@ class AppController(QObject):
         #: 期望热键（小写） -> 实际生效热键，例如 {"f9": "F10"}
         self._bound_keys: Dict[str, str] = {}
         self._select_busy: bool = False
+        self._hover_busy: bool = False
+        #: 划选整段翻译是否在途（已松手、结果尚未展示）
+        self._selection_pending: bool = False
+        #: 即时翻译触发序号：新的取词 / 划选 / 关闭都会递增，用于丢弃过期结果
+        self._instant_seq: int = 0
+        #: 全局鼠标监听线程（即时翻译开启时工作，start() 中创建，shutdown() 中停止）
+        self._watcher: Optional[MouseWatcher] = None
         #: 是否已连接系统深浅色变化信号（仅 start() 连接，shutdown() 断开）
         self._color_scheme_connected: bool = False
         #: 「启用语音输入」引导对话框是否正在显示（防止重入）
@@ -298,15 +342,25 @@ class AppController(QObject):
         self._icon: QIcon = load_app_icon()
         self.float_window = FloatWindow(cfg)
         self.popup = PopupWindow(cfg)
+        #: 主弹窗被固定时，后续翻译结果使用的额外弹窗（固定弹窗保持不动）
+        self._extra_popups: List[PopupWindow] = []
+        self.toast = ToastWindow(cfg)
         self.float_window.setWindowIcon(self._icon)
         self.popup.setWindowIcon(self._icon)
+        self.toast.setWindowIcon(self._icon)
 
         self.float_toggle_requested.connect(self._on_float_toggle)
-        self.select_requested.connect(self._on_select)
+        self.instant_toggle_requested.connect(self._on_instant_hotkey)
         self.voice_requested.connect(self._on_voice_toggle)
+        self.hover_detected.connect(self._on_hover_detected)
+        self.select_detected.connect(self._on_select_detected)
+        self.dismiss_popups.connect(self._on_dismiss_popups)
         self.popup_ready.connect(self._on_popup_ready)
+        self.speak_failed.connect(self._on_speak_failed)
         self.hotkey_bound.connect(self._on_hotkey_bound_ui)
         self.hotkey_failed.connect(self._on_hotkey_failed_ui)
+        self.popup.speak_requested.connect(self._on_speak_requested)
+        self.popup.voice_toggle_requested.connect(self._on_voice_toggle_clicked)
         self.float_window.history_requested.connect(self._on_menu_history)
         self.float_window.custom_engine_requested.connect(self._on_menu_custom_engines)
         self.float_window.voice_setup_requested.connect(self._on_voice_setup_requested)
@@ -326,8 +380,9 @@ class AppController(QObject):
         # ---- 常用操作 ----
         self._action_float = menu.addAction(i18n.t("menu.open_float", key="F9"))
         self._action_float.triggered.connect(self._on_float_toggle)
-        self._action_select = menu.addAction(i18n.t("menu.select", key="F8"))
-        self._action_select.triggered.connect(self._on_select)
+        self._action_select = menu.addAction(i18n.t("menu.instant", key="F8"))
+        self._action_select.setCheckable(True)
+        self._action_select.triggered.connect(self._on_instant_action)
         self._action_voice = menu.addAction(i18n.t("menu.voice", key="F10"))
         self._action_voice.triggered.connect(self._on_voice_toggle)
         self._action_history = menu.addAction(i18n.t("menu.history"))
@@ -545,6 +600,8 @@ class AppController(QObject):
         if self._action_direction_auto is not None:
             self._action_direction_auto.setChecked(bool(self._cfg.get("direction_auto", True)))
 
+        if self._action_select is not None:
+            self._action_select.setChecked(bool(self._cfg.get("instant_enabled", False)))
         if self._action_auto_send is not None:
             self._action_auto_send.setChecked(bool(self._cfg.get("auto_send", True)))
         if self._action_autostart is not None:
@@ -570,20 +627,20 @@ class AppController(QObject):
         self._refresh_key_labels()
 
     def _display_keys(self) -> Tuple[str, str, str]:
-        """返回界面展示用的 ``(浮窗键, 划词键, 语音键)``。
+        """返回界面展示用的 ``(浮窗键, 即时翻译键, 语音键)``。
 
         优先使用实际生效的热键（可能来自回退链），取不到时退回配置值。
 
         Returns:
-            ``(浮窗热键, 划词热键, 语音热键)`` 字符串三元组。
+            ``(浮窗热键, 即时翻译热键, 语音热键)`` 字符串三元组。
         """
         float_cfg = str(self._cfg.get("float_hotkey", "F9") or "F9")
-        select_cfg = str(self._cfg.get("select_hotkey", "F8") or "F8")
+        instant_cfg = str(self._cfg.get("instant_hotkey") or self._cfg.get("select_hotkey") or "F8")
         voice_cfg = str(self._cfg.get("voice_hotkey", "F10") or "F10")
         float_key = self._bound_keys.get(float_cfg.strip().lower(), float_cfg)
-        select_key = self._bound_keys.get(select_cfg.strip().lower(), select_cfg)
+        instant_key = self._bound_keys.get(instant_cfg.strip().lower(), instant_cfg)
         voice_key = self._bound_keys.get(voice_cfg.strip().lower(), voice_cfg)
-        return float_key, select_key, voice_key
+        return float_key, instant_key, voice_key
 
     def _refresh_key_labels(self) -> None:
         """按实际生效热键刷新菜单项文字与托盘 tooltip（必须在主线程调用）。"""
@@ -591,7 +648,7 @@ class AppController(QObject):
         if self._action_float is not None:
             self._action_float.setText(i18n.t("menu.open_float", key=float_key))
         if self._action_select is not None:
-            self._action_select.setText(i18n.t("menu.select", key=select_key))
+            self._action_select.setText(i18n.t("menu.instant", key=select_key))
         if self._action_voice is not None:
             self._action_voice.setText(i18n.t("menu.voice", key=voice_key))
         if self._tray is not None:
@@ -618,8 +675,9 @@ class AppController(QObject):
 
     # -- 启动 / 退出 ------------------------------------------------------
     def start(self) -> None:
-        """注册热键、显示托盘（气泡用实际生效热键），并首次显示浮窗。"""
+        """注册热键、启动鼠标监听、显示托盘（气泡用实际生效热键），并首次显示浮窗。"""
         self._start_hotkeys()
+        self._start_mouse_watcher()
         float_key, select_key, voice_key = self._display_keys()
         self._refresh_key_labels()
         # 「跟随系统」风格：Windows 切换深浅色时实时刷新界面
@@ -653,21 +711,21 @@ class AppController(QObject):
                 保证「保存的键 = 生效的键」）。
         """
         float_key = str(self._cfg.get("float_hotkey", "F9") or "F9")
-        select_key = str(self._cfg.get("select_hotkey", "F8") or "F8")
+        instant_key = str(self._cfg.get("instant_hotkey") or self._cfg.get("select_hotkey") or "F8")
         voice_key = str(self._cfg.get("voice_hotkey", "F10") or "F10")
 
         if use_fallback:
             float_candidates = _dedupe_keys([float_key] + FLOAT_FALLBACK_HOTKEYS)
-            select_candidates = _dedupe_keys([select_key] + SELECT_FALLBACK_HOTKEYS)
+            instant_candidates = _dedupe_keys([instant_key] + INSTANT_FALLBACK_HOTKEYS)
             voice_candidates = _dedupe_keys([voice_key] + VOICE_FALLBACK_HOTKEYS)
         else:
             float_candidates = [float_key]
-            select_candidates = [select_key]
+            instant_candidates = [instant_key]
             voice_candidates = [voice_key]
 
         bindings = [
             (float_candidates, self.float_toggle_requested.emit),
-            (select_candidates, self.select_requested.emit),
+            (instant_candidates, self.instant_toggle_requested.emit),
             (voice_candidates, self.voice_requested.emit),
         ]
         self._hotkeys = HotkeyThread(
@@ -706,7 +764,7 @@ class AppController(QObject):
             return str(self._cfg.get("float_hotkey", "F9") or "F9")
         expected = [
             str(self._cfg.get("float_hotkey", "F9") or "F9"),
-            str(self._cfg.get("select_hotkey", "F8") or "F8"),
+            str(self._cfg.get("instant_hotkey") or self._cfg.get("select_hotkey") or "F8"),
             str(self._cfg.get("voice_hotkey", "F10") or "F10"),
         ]
         for spec in expected:
@@ -716,48 +774,48 @@ class AppController(QObject):
         return ""
 
     def apply_hotkeys(
-        self, float_key: str, select_key: str, voice_key: Optional[str] = None
+        self, float_key: str, instant_key: str, voice_key: Optional[str] = None
     ) -> Tuple[bool, str]:
         """应用新的全局热键：校验 → 写配置 → 重新注册；失败时回滚并返回错误文案。
 
         Args:
             float_key: 新的浮窗热键，例如 ``F9`` / ``Ctrl+Alt+F9``。
-            select_key: 新的划词热键，例如 ``F8``。
+            instant_key: 新的即时翻译开关热键，例如 ``F8``。
             voice_key: 新的语音输入热键，例如 ``F10``；None 表示保持当前值不变。
 
         Returns:
             ``(是否成功, 失败原因)``；成功时原因为空串。
         """
         float_key = str(float_key or "").strip()
-        select_key = str(select_key or "").strip()
+        instant_key = str(instant_key or "").strip()
         old_float = str(self._cfg.get("float_hotkey", "F9") or "F9")
-        old_select = str(self._cfg.get("select_hotkey", "F8") or "F8")
+        old_instant = str(self._cfg.get("instant_hotkey") or self._cfg.get("select_hotkey") or "F8")
         old_voice = str(self._cfg.get("voice_hotkey", "F10") or "F10")
         voice_key = old_voice if voice_key is None else str(voice_key or "").strip()
-        for spec in (float_key, select_key, voice_key):
+        for spec in (float_key, instant_key, voice_key):
             try:
                 hotkey.parse_hotkey(spec)
             except ValueError:
                 return False, i18n.t("hotkey.err_invalid", key=spec)
-        lowered = [float_key.lower(), select_key.lower(), voice_key.lower()]
+        lowered = [float_key.lower(), instant_key.lower(), voice_key.lower()]
         if len(set(lowered)) != 3:
             return False, i18n.t("hotkey.err_same")
 
         if (
             float_key.lower() == old_float.strip().lower()
-            and select_key.lower() == old_select.strip().lower()
+            and instant_key.lower() == old_instant.strip().lower()
             and voice_key.lower() == old_voice.strip().lower()
         ):
             return True, ""
 
         self._cfg["float_hotkey"] = float_key
-        self._cfg["select_hotkey"] = select_key
+        self._cfg["instant_hotkey"] = instant_key
         self._cfg["voice_hotkey"] = voice_key
         config.save_config(self._cfg)
         failed = self._restart_hotkeys(use_fallback=False)
         if failed:
             self._cfg["float_hotkey"] = old_float
-            self._cfg["select_hotkey"] = old_select
+            self._cfg["instant_hotkey"] = old_instant
             self._cfg["voice_hotkey"] = old_voice
             config.save_config(self._cfg)
             self._restart_hotkeys(use_fallback=True)
@@ -765,16 +823,16 @@ class AppController(QObject):
             return False, i18n.t("hotkey.err_occupied", key=failed)
 
         self._refresh_key_labels()
-        new_float, new_select, new_voice = self._display_keys()
+        new_float, new_instant, new_voice = self._display_keys()
         self._notify(
             i18n.t("app.name"),
-            i18n.t("hotkey.saved", float_key=new_float, select_key=new_select, voice_key=new_voice),
+            i18n.t("hotkey.saved", float_key=new_float, select_key=new_instant, voice_key=new_voice),
             warning=False,
         )
         return True, ""
 
     def _on_color_scheme_changed(self, *_args: Any) -> None:
-        """系统深浅色切换：当前风格为「跟随系统」时刷新浮窗与划词弹窗。
+        """系统深浅色切换：当前风格为「跟随系统」时刷新浮窗、弹窗与屏幕提示。
 
         Args:
             *_args: Qt 信号附带的参数（忽略）。
@@ -782,7 +840,9 @@ class AppController(QObject):
         if self._theme_pref() != "system":
             return
         self.float_window.apply_theme("system")
-        self.popup.apply_theme("system")
+        for popup in self._all_popups():
+            popup.apply_theme("system")
+        self.toast.apply_theme("system")
 
     def _on_menu_hotkeys(self) -> None:
         """菜单「快捷键设置…」：打开对话框，保存后立即应用；注册失败时留在对话框内提示。"""
@@ -895,8 +955,13 @@ class AppController(QObject):
             self._tray.showMessage(title, message, icon, 5000)
 
     def shutdown(self) -> None:
-        """停止热键线程、隐藏托盘与窗口。"""
+        """停止热键线程与鼠标监听、停止朗读、隐藏托盘与窗口。"""
         self._stop_hotkeys()
+        self._stop_mouse_watcher()
+        try:
+            speech.stop_playback()
+        except Exception:  # noqa: BLE001 - 退出流程不抛异常
+            pass
         if self._color_scheme_connected:
             self._color_scheme_connected = False
             try:
@@ -910,7 +975,12 @@ class AppController(QObject):
                 self._tray.hide()
             except Exception:  # noqa: BLE001
                 pass
-        self.popup.hide()
+        for popup in self._all_popups():
+            popup.hide()
+        for popup in self._extra_popups:
+            popup.deleteLater()
+        self._extra_popups = []
+        self.toast.hide_now()
         self.float_window.hide()
 
     def quit(self) -> None:
@@ -970,7 +1040,8 @@ class AppController(QObject):
         config.save_config(self._cfg)
         self._rebuild_menu()
         self.float_window.retranslate_ui()
-        self.popup.retranslate_ui()
+        for popup in self._all_popups():
+            popup.retranslate_ui()
         self._notify(i18n.t("app.name"), i18n.t("menu.ui_lang_switched"), warning=False)
 
     def _on_menu_theme_triggered(self, action: QAction) -> None:
@@ -982,7 +1053,7 @@ class AppController(QObject):
         self.apply_theme(str(action.data() or themes.DEFAULT_THEME))
 
     def apply_theme(self, name: str) -> None:
-        """切换界面风格：写配置并立即刷新浮窗、划词弹窗、菜单样式与勾选。
+        """切换界面风格：写配置并立即刷新浮窗、弹窗、屏幕提示、菜单样式与勾选。
 
         Args:
             name: 风格名，见 :data:`themes.THEME_ORDER`；未知值回退默认 Apple 风格。
@@ -994,7 +1065,9 @@ class AppController(QObject):
         self._cfg["ui"] = ui_cfg
         config.save_config(self._cfg)
         self.float_window.apply_theme(theme)
-        self.popup.apply_theme(theme)
+        for popup in self._all_popups():
+            popup.apply_theme(theme)
+        self.toast.apply_theme(theme)
         menu_glass.refresh_style(self._menu, theme)
         self._refresh_menu()
         self._notify(
@@ -1102,13 +1175,15 @@ class AppController(QObject):
         self._refresh_menu()
 
     def _on_toggle_auto_send(self, checked: bool) -> None:
-        """菜单「自动发送」勾选变化：写回配置。
+        """菜单「自动发送」勾选变化：写回配置并在屏幕中央提示。
 
         Args:
             checked: 是否勾选。
         """
-        self._cfg["auto_send"] = bool(checked)
+        enabled = bool(checked)
+        self._cfg["auto_send"] = enabled
         config.save_config(self._cfg)
+        self._show_feature_toast(i18n.t("feature.auto_send"), enabled)
 
     def _on_toggle_autostart(self, checked: bool) -> None:
         """菜单「开机自启动」勾选变化：在「启动」文件夹创建/删除快捷方式。
@@ -1211,21 +1286,7 @@ class AppController(QObject):
         )
         box.exec()
 
-    # -- 划词翻译 ---------------------------------------------------------
-    def _on_select(self) -> None:
-        """热键触发划词翻译：隐藏浮窗与旧弹窗，把取词翻译任务投递到全局线程池。
-
-        与浮窗翻译共用同一个 QThreadPool（并发数受限），不再每次新建线程；
-        ``_select_busy`` 防止上一次划词未结束时重复触发。
-        """
-        if self._select_busy:
-            return
-        self._select_busy = True
-        if self.float_window.isVisible():
-            self.float_window.hide()
-        self.popup.hide()
-        QThreadPool.globalInstance().start(PoolTask(self._select_worker))
-
+    # -- 语音输入 / 语音设置 ------------------------------------------------
     def _on_voice_toggle(self) -> None:
         """语音输入热键 / 菜单：空闲时开始录音，录音中再按一次结束并识别（识别结果自动翻译并发送）。
 
@@ -1238,7 +1299,6 @@ class AppController(QObject):
             return
         self.float_window.toggle_voice(win_input.get_foreground_window())
 
-    # -- 语音设置 / 首次引导 ----------------------------------------------
     def _apply_speech_settings(self, new_cfg: Dict[str, Any]) -> None:
         """保存语音配置：写回 config.json 并重新注册语音引擎（立即生效）。
 
@@ -1323,48 +1383,272 @@ class AppController(QObject):
         if box.clickedButton() is open_btn:
             self._on_menu_speech_settings()
 
-    def _select_worker(self) -> None:
-        """后台线程：取选中文本 -> 检测语言 -> 翻译 -> 投递弹窗内容。
+    # -- 即时翻译（悬停取词 / 划选松手 / 朗读） ----------------------------
+    def _show_feature_toast(self, name: str, enabled: bool) -> None:
+        """屏幕中央提示「xxx已打开 / 已关闭」（约 1 秒后自动淡出）。
 
-        划词方向固定：中文译成英文，其他语言译成中文。
+        Args:
+            name: 功能名称（已本地化）。
+            enabled: True 提示已打开，False 提示已关闭。
+        """
+        key = "toast.feature_on" if enabled else "toast.feature_off"
+        self.toast.show_message(i18n.t(key, name=name))
+
+    def _start_mouse_watcher(self) -> None:
+        """创建并启动全局鼠标监听线程（即时翻译关闭时先暂停）。"""
+        if self._watcher is not None:
+            return
+        try:
+            hover_ms = int(self._cfg.get("instant_hover_ms", 450) or 450)
+        except (TypeError, ValueError):
+            hover_ms = 450
+        watcher = MouseWatcher(
+            on_hover=self._on_watcher_hover,
+            on_select=self._on_watcher_select,
+            on_click=self._on_watcher_click,
+            on_leave=self._on_watcher_leave,
+            hover_ms=hover_ms,
+        )
+        watcher.pause(not bool(self._cfg.get("instant_enabled", False)))
+        watcher.start()
+        self._watcher = watcher
+
+    def _stop_mouse_watcher(self) -> None:
+        """停止全局鼠标监听线程。"""
+        watcher = self._watcher
+        self._watcher = None
+        if watcher is None:
+            return
+        try:
+            watcher.stop()
+            watcher.join(timeout=1.0)
+        except Exception:  # noqa: BLE001 - 退出流程不抛异常
+            pass
+
+    def _on_watcher_hover(self, word: str, x: int, y: int) -> None:
+        """鼠标监听线程：检测到悬停单词（通过信号转投主线程处理）。"""
+        self.hover_detected.emit(str(word), int(x), int(y))
+
+    def _on_watcher_select(self, x: int, y: int) -> None:
+        """鼠标监听线程：检测到划选松手（通过信号转投主线程处理）。"""
+        self.select_detected.emit(int(x), int(y))
+
+    def _on_watcher_click(self, x: int, y: int) -> None:
+        """鼠标监听线程：在其它窗口单击（未拖动），请求关闭未固定弹窗。"""
+        self.dismiss_popups.emit("click")
+
+    def _on_watcher_leave(self, x: int, y: int) -> None:
+        """鼠标监听线程：鼠标离开取词 / 划选触发点，请求关闭单词悬停弹窗。"""
+        self.dismiss_popups.emit("leave")
+
+    def _on_dismiss_popups(self, reason: str = "click") -> None:
+        """主线程：按触发原因收起未固定的即时翻译弹窗（已固定的弹窗保持不动）。
+
+        单击别处：关闭全部未固定弹窗，并取消在途的整段翻译（用户已取消当前翻译）；
+        鼠标移开：只关闭单词悬停弹窗，保留整段翻译弹窗（用户正在阅读），也不取消在途的整段翻译。
+
+        Args:
+            reason: ``"click"``（单击别处）或 ``"leave"``（鼠标移开）。
+        """
+        if reason == "leave":
+            if not self._selection_pending:
+                self._instant_seq += 1
+            self._hide_unpinned_popups(keep_kind="select")
+            return
+        self._instant_seq += 1
+        self._selection_pending = False
+        self._hide_unpinned_popups()
+
+    def _on_instant_hotkey(self) -> None:
+        """热键：切换即时翻译开关。"""
+        self._toggle_instant()
+
+    def _on_instant_action(self, checked: bool) -> None:
+        """菜单「即时翻译」勾选变化。
+
+        Args:
+            checked: 菜单项勾选状态。
+        """
+        self._toggle_instant(bool(checked))
+
+    def _toggle_instant(self, checked: Optional[bool] = None) -> bool:
+        """打开 / 关闭即时翻译：写配置、暂停或恢复鼠标监听、屏幕中央提示。
+
+        Args:
+            checked: 指定目标状态；None 表示在当前状态之间切换。
+
+        Returns:
+            切换后的状态。
+        """
+        current = bool(self._cfg.get("instant_enabled", False))
+        enabled = (not current) if checked is None else bool(checked)
+        self._cfg["instant_enabled"] = enabled
+        try:
+            config.save_config(self._cfg)
+        except Exception:  # noqa: BLE001 - 保存失败不影响本次使用
+            pass
+        if self._watcher is not None:
+            self._watcher.pause(not enabled)
+        if not enabled:
+            self._instant_seq += 1
+            self._selection_pending = False
+            self._hide_all_popups()
+        if self._action_select is not None:
+            self._action_select.setChecked(enabled)
+        self._show_feature_toast(i18n.t("feature.instant"), enabled)
+        return enabled
+
+    @staticmethod
+    def _instant_pair(text: str) -> Tuple[str, str]:
+        """即时翻译方向：中文译成英文，其他语言译成中文。"""
+        source_lang = engines.detect_lang(text)
+        target_lang = "en" if source_lang == "zh-CN" else "zh-CN"
+        return source_lang, target_lang
+
+    def _hover_blocked(self) -> bool:
+        """当前是否应忽略悬停取词：整段翻译在途，或未固定的整段翻译弹窗仍在显示。"""
+        if self._selection_pending:
+            return True
+        for popup in self._all_popups():
+            if popup.isVisible() and not popup.is_pinned() and popup.kind() == "select":
+                return True
+        return False
+
+    def _on_hover_detected(self, word: str, _x: int, _y: int) -> None:
+        """主线程：悬停取词 → 后台查词典 / 翻译。
+
+        整段翻译进行中或未固定的整段翻译弹窗仍显示时忽略悬停取词（用户正在阅读整段译文），
+        等用户单击别处收起整段翻译后，悬停取词才重新生效。
+
+        Args:
+            word: 取到的单词 / 词语。
+            _x: 鼠标 X 坐标（未使用）。
+            _y: 鼠标 Y 坐标（未使用）。
+        """
+        if not bool(self._cfg.get("instant_enabled", False)):
+            return
+        if self._hover_blocked():
+            return
+        cleaned = str(word or "").strip()
+        if not cleaned or self._hover_busy:
+            return
+        self._instant_seq += 1
+        seq = self._instant_seq
+        self._hover_busy = True
+        QThreadPool.globalInstance().start(PoolTask(lambda: self._hover_worker(cleaned, seq)))
+
+    def _hover_worker(self, word: str, seq: int = 0) -> None:
+        """后台线程：查询单词释义与音标 → 投递弹窗内容（带朗读按钮）。
+
+        Args:
+            word: 要查询的单词 / 词语。
+            seq: 触发序号（随结果回传，主线程据此丢弃过期结果）。
         """
         timeout_ms = int(self._cfg.get("popup_timeout_ms", 6000) or 6000)
+        preferred = str(self._cfg.get("engine", "auto") or "auto")
+        source_lang, target_lang = self._instant_pair(word)
+        try:
+            info = dictionary.lookup(word, source_lang, target_lang, preferred)
+        except Exception as exc:  # noqa: BLE001 - 查询失败在弹窗中展示
+            self.popup_ready.emit(
+                word,
+                i18n.t("instant.failed", error=str(exc) or exc.__class__.__name__),
+                "",
+                timeout_ms,
+                True,
+                "",
+                word,
+                source_lang,
+                "word",
+                seq,
+            )
+            return
+        footer = i18n.t(
+            "instant.footer",
+            engine=info.engine_label,
+            seconds=info.elapsed_ms / 1000.0,
+            seconds_left=max(1, timeout_ms // 1000),
+        )
+        self.popup_ready.emit(
+            word, info.translation, footer, timeout_ms, False, info.phonetic, word, source_lang, "word", seq
+        )
+
+    def _on_select_detected(self, _x: int, _y: int) -> None:
+        """主线程：划选松手 → 后台取选中文本并翻译。
+
+        Args:
+            _x: 鼠标 X 坐标（未使用）。
+            _y: 鼠标 Y 坐标（未使用）。
+        """
+        if not bool(self._cfg.get("instant_enabled", False)):
+            return
+        if self._select_busy:
+            return
+        self._instant_seq += 1
+        seq = self._instant_seq
+        self._select_busy = True
+        self._selection_pending = True
+        if self.float_window.isVisible():
+            self.float_window.hide()
+        self._hide_unpinned_popups()
+        QThreadPool.globalInstance().start(PoolTask(lambda: self._select_worker(seq)))
+
+    def _select_worker(self, seq: int = 0) -> None:
+        """后台线程：取选中文本 -> 检测语言 -> 翻译 -> 投递弹窗内容（带朗读按钮）。
+
+        翻译方向固定：中文译成英文，其他语言译成中文。自动关闭时长随文本长度增加
+        （见 :func:`_selection_timeout_ms`），让用户有足够时间阅读整段译文。
+
+        Args:
+            seq: 触发序号（随结果回传，主线程据此丢弃过期结果）。
+        """
+        base_timeout_ms = int(self._cfg.get("popup_timeout_ms", 6000) or 6000)
         preferred = str(self._cfg.get("engine", "auto") or "auto")
         try:
             selected = win_input.copy_selection_text(500)
         except Exception as exc:  # noqa: BLE001 - 取词失败要优雅提示
-            print("[select] 取词失败: %s" % exc)
+            print("[instant] 取词失败: %s" % exc)
             selected = ""
 
         if not selected.strip():
-            self.popup_ready.emit("", i18n.t("select.no_text"), "", 1500, True)
+            self.popup_ready.emit("", i18n.t("instant.no_text"), "", 1500, True, "", "", "", "select", seq)
             return
 
-        source_lang = engines.detect_lang(selected)
-        target_lang = "en" if source_lang == "zh-CN" else "zh-CN"
+        source_lang, target_lang = self._instant_pair(selected)
         try:
             result = engines.translate_with_fallback(
                 selected, source_lang, target_lang, preferred
             )
         except Exception as exc:  # noqa: BLE001 - 翻译失败在弹窗中展示
+            timeout_ms = _selection_timeout_ms(base_timeout_ms, selected, "")
             self.popup_ready.emit(
                 selected,
-                i18n.t("select.failed", error=str(exc) or exc.__class__.__name__),
-                "", timeout_ms, True,
+                i18n.t("instant.failed", error=str(exc) or exc.__class__.__name__),
+                "",
+                timeout_ms,
+                True,
+                "",
+                selected,
+                source_lang,
+                "select",
+                seq,
             )
             return
 
+        timeout_ms = _selection_timeout_ms(base_timeout_ms, selected, result.text)
         footer = i18n.t(
-            "select.footer",
+            "instant.footer",
             engine=result.engine_label,
             seconds=result.elapsed_ms / 1000.0,
             seconds_left=max(1, timeout_ms // 1000),
         )
         try:
             history.record(selected, result.text, source_lang, target_lang, result.engine_key)
-        except Exception:  # noqa: BLE001 - 历史记录失败不能影响划词弹窗
+        except Exception:  # noqa: BLE001 - 历史记录失败不能影响弹窗
             pass
-        self.popup_ready.emit(selected, result.text, footer, timeout_ms, False)
+        self.popup_ready.emit(
+            selected, result.text, footer, timeout_ms, False, "", selected, source_lang, "select", seq
+        )
 
     def _on_popup_ready(
         self,
@@ -1373,8 +1657,13 @@ class AppController(QObject):
         footer: str,
         timeout_ms: int,
         is_error: bool,
+        phonetic: str = "",
+        speak_text: str = "",
+        speak_lang: str = "",
+        kind: str = "",
+        seq: int = 0,
     ) -> None:
-        """主线程：展示划词弹窗。
+        """主线程：展示即时翻译弹窗（原文 / 音标 / 译文 / 朗读按钮）。
 
         Args:
             original: 原文。
@@ -1382,9 +1671,164 @@ class AppController(QObject):
             footer: 底部信息。
             timeout_ms: 自动关闭毫秒数。
             is_error: 是否为错误内容。
+            phonetic: 音标 / 拼音。
+            speak_text: 小喇叭要朗读的文本。
+            speak_lang: 朗读文本的语言代码。
+            kind: 内容类型（``"word"`` 悬停取词 / ``"select"`` 划选整段翻译）。
+            seq: 触发序号；非 0 且与当前序号不一致时丢弃（已被新的取词 / 划选 / 关闭取代）。
         """
-        self._select_busy = False
-        self.popup.show_content(original, body, footer, timeout_ms, is_error)
+        if kind == "word":
+            self._hover_busy = False
+        elif kind == "select":
+            self._select_busy = False
+            self._selection_pending = False
+        else:
+            self._hover_busy = False
+            self._select_busy = False
+        if seq and seq != self._instant_seq:
+            return
+        if kind == "word" and self._hover_blocked():
+            return
+        self._active_popup().show_instant(
+            original,
+            body,
+            footer,
+            timeout_ms,
+            is_error=is_error,
+            phonetic=phonetic,
+            speak_text=speak_text,
+            speak_lang=speak_lang,
+            kind=kind,
+        )
+
+    # -- 即时翻译弹窗管理（固定弹窗 + 新结果弹窗） --------------------------
+    def _all_popups(self) -> List[PopupWindow]:
+        """所有弹窗（主弹窗 + 主弹窗固定后创建的额外弹窗）。"""
+        return [self.popup] + list(self._extra_popups)
+
+    def _create_extra_popup(self) -> PopupWindow:
+        """创建额外弹窗（与主弹窗同样的图标 / 主题 / 语言 / 朗读回调）。"""
+        popup = PopupWindow(self._cfg)
+        popup.setWindowIcon(self._icon)
+        popup.apply_theme(self._theme_pref())
+        popup.retranslate_ui()
+        popup.set_voice(self._tts_voice())
+        popup.speak_requested.connect(self._on_speak_requested)
+        popup.voice_toggle_requested.connect(self._on_voice_toggle_clicked)
+        self._extra_popups.append(popup)
+        return popup
+
+    def _active_popup(self) -> PopupWindow:
+        """返回用于展示下一条结果的弹窗：主弹窗被固定时改用（或新建）额外弹窗。"""
+        if self.popup.is_pinned() and self.popup.isVisible():
+            for popup in self._extra_popups:
+                if popup.isVisible() and not popup.is_pinned():
+                    return popup
+            return self._create_extra_popup()
+        return self.popup
+
+    def _hide_unpinned_popups(self, keep_kind: str = "") -> None:
+        """隐藏未固定的弹窗，并清理已经隐藏的额外弹窗。
+
+        Args:
+            keep_kind: 非空时保留该内容类型的未固定弹窗（例如 ``"select"`` 保留整段翻译弹窗）。
+        """
+        for popup in self._all_popups():
+            if popup.is_pinned() and popup.isVisible():
+                continue
+            if keep_kind and popup.kind() == keep_kind:
+                continue
+            popup.hide()
+        kept: List[PopupWindow] = []
+        for popup in self._extra_popups:
+            if popup.isVisible() and (popup.is_pinned() or (keep_kind and popup.kind() == keep_kind)):
+                kept.append(popup)
+            else:
+                popup.hide()
+                popup.deleteLater()
+        self._extra_popups = kept
+
+    def _hide_all_popups(self) -> None:
+        """隐藏所有弹窗（包括固定状态的弹窗），关闭即时翻译时调用。"""
+        for popup in self._all_popups():
+            popup.hide()
+        for popup in self._extra_popups:
+            popup.deleteLater()
+        self._extra_popups = []
+
+    # -- 朗读（离线语音合成） ----------------------------------------------
+    def _tts_settings(self) -> Dict[str, Any]:
+        """读取 ``speech.tts`` 配置段（缺失时补默认值并写回配置字典）。"""
+        speech_cfg = self._cfg.get("speech")
+        if not isinstance(speech_cfg, dict):
+            speech_cfg = {}
+            self._cfg["speech"] = speech_cfg
+        tts = speech_cfg.get("tts")
+        if not isinstance(tts, dict):
+            tts = {"enabled": True, "voice": "female"}
+            speech_cfg["tts"] = tts
+        return tts
+
+    def _tts_voice(self) -> str:
+        """当前朗读声音：``female`` 或 ``male``。"""
+        voice = str(self._tts_settings().get("voice", "female") or "female").strip().lower()
+        return "male" if voice == "male" else "female"
+
+    def _on_voice_toggle_clicked(self) -> None:
+        """弹窗「女声 / 男声」按钮：切换朗读声音并保存，屏幕中央提示当前声音。"""
+        tts = self._tts_settings()
+        new_voice = "female" if self._tts_voice() == "male" else "male"
+        tts["voice"] = new_voice
+        try:
+            config.save_config(self._cfg)
+        except Exception:  # noqa: BLE001 - 保存失败不影响本次切换
+            pass
+        for popup in self._all_popups():
+            popup.set_voice(new_voice)
+        label = i18n.t("popup.voice_male" if new_voice == "male" else "popup.voice_female")
+        self.toast.show_message(i18n.t("toast.voice", voice=label))
+
+    def _on_speak_requested(self, text: str, lang: str) -> None:
+        """弹窗小喇叭：后台合成并播放朗读语音。
+
+        Args:
+            text: 要朗读的文本。
+            lang: 朗读文本的语言代码。
+        """
+        cleaned = str(text or "").strip()
+        if not cleaned:
+            return
+        if not bool(self._tts_settings().get("enabled", True)):
+            self._on_speak_failed(i18n.t("voice.tts.err_not_ready"))
+            return
+        voice = self._tts_voice()
+        speech_cfg = self._cfg.get("speech") if isinstance(self._cfg.get("speech"), dict) else {}
+        QThreadPool.globalInstance().start(
+            PoolTask(lambda: self._speak_worker(cleaned, lang, voice, speech_cfg))
+        )
+
+    def _speak_worker(self, text: str, lang: str, voice: str, speech_cfg: Dict[str, Any]) -> None:
+        """后台线程：离线合成语音并播放；失败时把错误文案投递到主线程。
+
+        Args:
+            text: 要朗读的文本。
+            lang: 语言代码。
+            voice: 朗读声音（``female`` / ``male``）。
+            speech_cfg: ``speech`` 配置段。
+        """
+        try:
+            wav = speech.synthesize_speech(text, lang, voice, speech_cfg)
+            speech.play_wav(wav)
+        except Exception as exc:  # noqa: BLE001 - 朗读失败用提示条告知
+            self.speak_failed.emit(str(exc) or exc.__class__.__name__)
+
+    def _on_speak_failed(self, message: str) -> None:
+        """主线程：朗读失败时在屏幕中央提示原因。
+
+        Args:
+            message: 错误文案。
+        """
+        self.toast.show_message(str(message or i18n.t("voice.tts.err_failed", error="")), 1800)
 
 
 # ---------------------------------------------------------------------------
@@ -1526,7 +1970,9 @@ def _run_check(app: QApplication, controller: AppController) -> int:
         controller.apply_theme("cyberpunk")
         app.processEvents()
         assert "#00E5FF" in float_window.styleSheet(), "界面风格未生效"
-        assert "#0A0E1A" in controller.popup.styleSheet(), "划词弹窗风格未同步"
+        assert themes.palette("cyberpunk")["menu_bg"] in controller.popup.styleSheet(), (
+            "即时翻译弹窗风格未同步"
+        )
         assert "rgba(12, 19, 34, 160)" in controller._menu.styleSheet(), "菜单毛玻璃未随风格切换"
         controller.apply_theme(theme0)
         app.processEvents()
@@ -1539,7 +1985,7 @@ def _run_check(app: QApplication, controller: AppController) -> int:
         dialog = HotkeyDialog(
             None,
             controller._cfg.get("float_hotkey", "F9"),
-            controller._cfg.get("select_hotkey", "F8"),
+            controller._cfg.get("instant_hotkey", "F8"),
             theme0,
             voice_key=controller._cfg.get("voice_hotkey", "F10"),
         )
@@ -1550,6 +1996,31 @@ def _run_check(app: QApplication, controller: AppController) -> int:
         dialog.show_error("check")
         dialog.deleteLater()
         app.processEvents()
+
+        # v0.7.0 自检：即时翻译（悬停取词 / 音标 / 朗读 / 女声男声 / 屏幕中央提示）
+        assert controller._action_select.isCheckable(), "即时翻译菜单项应可勾选"
+        assert controller._action_select.text() == i18n.t("menu.instant", key=controller._display_keys()[1]), "即时翻译菜单文案异常"
+        assert "hunyuan" in engines.ENGINES and engines.AUTO_ORDER[0] == "hunyuan", "腾讯混元引擎未注册或未排在自动回退首位"
+        assert engines.engine_label("hunyuan") == i18n.t("engine.label.hunyuan"), "混元引擎标签异常"
+        popup_probe = controller.popup
+        popup_probe.show_instant("hello", "int. 喂，你好", "有道词典 · 0.2s · 6 秒后自动关闭", 1200, False, "美 /həˈloʊ/", "hello", "en")
+        app.processEvents()
+        assert popup_probe._phonetic_label.text() == "美 /həˈloʊ/" and popup_probe._phonetic_label.isVisibleTo(popup_probe), "弹窗音标行未显示"
+        assert popup_probe.speak_text() == "hello" and popup_probe._action_row.isVisibleTo(popup_probe), "弹窗朗读工具条未显示"
+        assert popup_probe._speak_btn.icon().isNull() is False, "小喇叭图标未绘制"
+        popup_probe.set_voice("male")
+        assert popup_probe.voice() == "male" and popup_probe._voice_btn.text() == i18n.t("popup.voice_male"), "朗读声音切换异常"
+        popup_probe.set_voice("female")
+        popup_probe.hide()
+        app.processEvents()
+        controller.toast.show_message(i18n.t("toast.feature_on", name=i18n.t("feature.instant")), 1000)
+        app.processEvents()
+        assert controller.toast.message() == i18n.t("toast.feature_on", name=i18n.t("feature.instant")), "屏幕中央提示文案异常"
+        controller.toast.hide_now()
+        assert not win_uia._normalize_word(" hello, ").startswith(" ") and win_uia._normalize_word("hello") == "hello", "取词规整异常"
+        assert win_uia._normalize_word("a b") == "" and win_uia._normalize_word("123") == "", "取词过滤异常"
+        assert isinstance(win_mouse.is_left_button_down(), bool), "鼠标左键状态查询异常"
+        assert callable(dictionary.lookup) and dictionary.WordInfo().word == "", "词典模块异常"
 
         # 历史记录对话框自检：用内存样例构造（不读写真实 history.json）
         sample = [
@@ -1666,6 +2137,13 @@ def _run_check(app: QApplication, controller: AppController) -> int:
             text = local_engine.transcribe(silence, "zh")
             assert isinstance(text, str), "本地语音识别返回类型异常"
             print("[check] local speech engine OK (model=%s, silence_text=%r)" % (local_speech.MODEL_NAME, text))
+        if local_state.get("tts_ready"):
+            # 朗读模型已安装：真实合成一句并校验 WAV 头（不实际播放）
+            tts_wav = speech.synthesize_speech("你好，欢迎使用。", "zh-CN", "female", controller._cfg.get("speech") or {})
+            assert tts_wav[:4] == b"RIFF" and len(tts_wav) > 1000, "离线朗读合成结果异常"
+            print("[check] local read-aloud OK (model=%s, wav_bytes=%d)" % (local_speech.TTS_MODEL_NAME, len(tts_wav)))
+        else:
+            print("[check] local read-aloud model missing (expected in lightweight package)")
 
         controller.shutdown()
     except Exception as exc:  # noqa: BLE001 - 自检失败要给出明确退出码
@@ -1694,7 +2172,7 @@ def main(argv: Optional[list] = None) -> int:
 
     app = QApplication(arguments)
     app.setQuitOnLastWindowClosed(False)
-    # 浮窗翻译与划词翻译共用一个全局线程池，最多 1 个并发任务，
+    # 浮窗翻译与即时翻译共用一个全局线程池，最多 1 个并发任务，
     # 避免连续输入时堆积大量线程与并发请求。
     configure_pool(2)
     app.setApplicationName(APP_NAME)

@@ -38,9 +38,9 @@ def _fake_runtime_zip() -> bytes:
 
 
 _MODEL_DATA = {
-    "base-encoder.int8.onnx": b"E" * 5000,
-    "base-decoder.int8.onnx": b"D" * 7000,
-    "base-tokens.txt": b"T" * 300,
+    "small-encoder.int8.onnx": b"E" * 5000,
+    "small-decoder.int8.onnx": b"D" * 7000,
+    "small-tokens.txt": b"T" * 300,
 }
 
 
@@ -105,19 +105,19 @@ def test_status_empty_root_reports_missing(tmp_path, monkeypatch):
     st = local_speech.status({})
     assert st["ready"] is False and st["runtime_ready"] is False and st["model_ready"] is False
     assert st["missing"][0] == "runtime"
-    assert "base-encoder.int8.onnx" in st["missing"]
+    assert "small-encoder.int8.onnx" in st["missing"]
     assert st["download_size"] == local_speech.RUNTIME_SIZE + local_speech.MODEL_SIZE
-    assert st["model"] == "whisper-base" and st["version"] == local_speech.SHERPA_VERSION
+    assert st["model"] == "whisper-small" and st["version"] == local_speech.SHERPA_VERSION
 
 
 def test_status_partial_model_reduces_download_size(tmp_path, monkeypatch):
     root = tmp_path / "partial"
     monkeypatch.setenv("DELTOS_MODELS_DIR", str(root))
-    md = root / "whisper-base"
+    md = root / "whisper-small"
     md.mkdir(parents=True)
-    (md / "base-encoder.int8.onnx").write_bytes(b"E" * 1000)  # 只下了一部分
+    (md / "small-encoder.int8.onnx").write_bytes(b"E" * 1000)  # 只下了一部分
     st = local_speech.status({})
-    assert "base-encoder.int8.onnx" in st["missing"]
+    assert "small-encoder.int8.onnx" in st["missing"]
     expected = local_speech.RUNTIME_SIZE + (5000 - 1000) + 7000 + 300
     assert st["download_size"] == expected
 
@@ -134,7 +134,7 @@ def test_runtime_and_model_ready_with_fake_assets(tmp_path, monkeypatch):
     os.remove(os.path.join(str(root), "runtime", "sherpa_onnx", "lib", "onnxruntime.dll"))
     assert local_speech.runtime_ready(str(root)) is False
     # 模型大小不对 → 不就绪
-    with open(os.path.join(str(root), "whisper-base", "base-tokens.txt"), "wb") as fh:
+    with open(os.path.join(str(root), "whisper-small", "small-tokens.txt"), "wb") as fh:
         fh.write(b"short")
     assert local_speech.model_ready(str(root)) is False
 
@@ -225,7 +225,7 @@ def test_transcribe_uses_runtime_and_language_candidates(tmp_path, monkeypatch):
     assert text == "hello world"
     assert _FakeOfflineRecognizer.kwargs["language"] == ""
     assert _FakeOfflineRecognizer.kwargs["num_threads"] == 3
-    assert _FakeOfflineRecognizer.kwargs["encoder"].endswith("base-encoder.int8.onnx")
+    assert _FakeOfflineRecognizer.kwargs["encoder"].endswith("small-encoder.int8.onnx")
     recognizer = _FakeOfflineRecognizer.last
     stream = recognizer.streams[0]
     assert stream.options.get("language_candidates") == "zh"
@@ -434,7 +434,7 @@ def test_installer_full_download_and_install(download_env, http_server, tmp_path
     root = local_speech.models_root()
     assert local_speech.runtime_ready(root) and local_speech.model_ready(root)
     assert not os.path.exists(os.path.join(root, "_runtime.zip"))
-    assert not any(name.endswith(".part") for name in os.listdir(os.path.join(root, "whisper-base")))
+    assert not any(name.endswith(".part") for name in os.listdir(os.path.join(root, "whisper-small")))
     phases = {e["phase"] for e in events}
     assert {"runtime", "extract", "done"} <= phases
     assert events[-1]["done"] == events[-1]["total"]
@@ -454,17 +454,17 @@ def test_installer_resumes_partial_file_with_range(download_env, http_server, tm
     root = tmp_path / "models"
     monkeypatch.setenv("DELTOS_MODELS_DIR", str(root))
     _install_ready_assets(str(root))  # 运行时已就绪，只缺模型
-    md = root / "whisper-base"
+    md = root / "whisper-small"
     # 模拟上次下到一半：编码器 .part 已有前 2000 字节，其余文件删除
-    enc = _MODEL_DATA["base-encoder.int8.onnx"]
-    (md / "base-encoder.int8.onnx.part").write_bytes(enc[:2000])
-    os.remove(md / "base-encoder.int8.onnx")
-    os.remove(md / "base-decoder.int8.onnx")
-    os.remove(md / "base-tokens.txt")
+    enc = _MODEL_DATA["small-encoder.int8.onnx"]
+    (md / "small-encoder.int8.onnx.part").write_bytes(enc[:2000])
+    os.remove(md / "small-encoder.int8.onnx")
+    os.remove(md / "small-decoder.int8.onnx")
+    os.remove(md / "small-tokens.txt")
     installer = local_speech.SpeechAssetsInstaller(model_urls=[base + "/m/{name}"])
     st = installer.run()
     assert st["ready"] is True
-    assert (md / "base-encoder.int8.onnx").read_bytes() == enc
+    assert (md / "small-encoder.int8.onnx").read_bytes() == enc
     assert "bytes=2000-" in http_server.ranges
     # 续传已下载的部分也计入总进度，最终 done == total
     assert installer._overall_total == sum(len(d) for d in _MODEL_DATA.values())
@@ -479,16 +479,16 @@ def test_installer_restarts_when_server_ignores_range(download_env, http_server,
     root = tmp_path / "models"
     monkeypatch.setenv("DELTOS_MODELS_DIR", str(root))
     _install_ready_assets(str(root))
-    md = root / "whisper-base"
-    enc = _MODEL_DATA["base-encoder.int8.onnx"]
-    (md / "base-encoder.int8.onnx.part").write_bytes(enc[:1000])
-    os.remove(md / "base-encoder.int8.onnx")
-    os.remove(md / "base-decoder.int8.onnx")
-    os.remove(md / "base-tokens.txt")
+    md = root / "whisper-small"
+    enc = _MODEL_DATA["small-encoder.int8.onnx"]
+    (md / "small-encoder.int8.onnx.part").write_bytes(enc[:1000])
+    os.remove(md / "small-encoder.int8.onnx")
+    os.remove(md / "small-decoder.int8.onnx")
+    os.remove(md / "small-tokens.txt")
     installer = local_speech.SpeechAssetsInstaller(model_urls=[base + "/m/{name}"])
     st = installer.run()
     assert st["ready"] is True
-    assert (md / "base-encoder.int8.onnx").read_bytes() == enc
+    assert (md / "small-encoder.int8.onnx").read_bytes() == enc
     assert installer._overall_done == installer._overall_total
 
 
@@ -515,22 +515,22 @@ def test_installer_checksum_mismatch_raises_and_cleans_part(download_env, http_s
     root = tmp_path / "models"
     monkeypatch.setenv("DELTOS_MODELS_DIR", str(root))
     _install_ready_assets(str(root))
-    md = root / "whisper-base"
+    md = root / "whisper-small"
     for name in _MODEL_DATA:
         os.remove(md / name)
-    # 让 base-tokens.txt 的哈希错误
+    # 让 small-tokens.txt 的哈希错误
     bad = tuple(
-        (name, size, ("0" * 64 if name == "base-tokens.txt" else sha))
+        (name, size, ("0" * 64 if name == "small-tokens.txt" else sha))
         for name, size, sha in local_speech.MODEL_FILES
     )
     monkeypatch.setattr(local_speech, "MODEL_FILES", bad)
     installer = local_speech.SpeechAssetsInstaller(model_urls=[base + "/m/{name}"])
     with pytest.raises(local_speech.DownloadError) as excinfo:
         installer.run()
-    assert "base-tokens.txt" in str(excinfo.value)
-    assert not os.path.exists(os.path.join(md, "base-tokens.txt"))
-    assert not os.path.exists(os.path.join(md, "base-tokens.txt.part"))
-    assert os.path.exists(os.path.join(md, "base-encoder.int8.onnx"))
+    assert "small-tokens.txt" in str(excinfo.value)
+    assert not os.path.exists(os.path.join(md, "small-tokens.txt"))
+    assert not os.path.exists(os.path.join(md, "small-tokens.txt.part"))
+    assert os.path.exists(os.path.join(md, "small-encoder.int8.onnx"))
 
 
 def test_installer_cancel_keeps_partial_file(download_env, http_server, tmp_path, monkeypatch):
@@ -538,7 +538,7 @@ def test_installer_cancel_keeps_partial_file(download_env, http_server, tmp_path
     http_server.files["/rt.zip"] = download_env
     big = b"E" * (256 * 1024)
     model_data = dict(_MODEL_DATA)
-    model_data["base-encoder.int8.onnx"] = big
+    model_data["small-encoder.int8.onnx"] = big
     for name, data in model_data.items():
         http_server.files["/m/" + name] = data
     monkeypatch.setattr(
@@ -549,7 +549,7 @@ def test_installer_cancel_keeps_partial_file(download_env, http_server, tmp_path
     root = tmp_path / "models"
     monkeypatch.setenv("DELTOS_MODELS_DIR", str(root))
     _install_ready_assets(str(root), model_data)
-    md = root / "whisper-base"
+    md = root / "whisper-small"
     for name in model_data:
         os.remove(md / name)
     holder = {}
@@ -564,7 +564,7 @@ def test_installer_cancel_keeps_partial_file(download_env, http_server, tmp_path
     holder["installer"] = installer
     with pytest.raises(local_speech.DownloadCancelled):
         installer.run()
-    part = md / "base-encoder.int8.onnx.part"
+    part = md / "small-encoder.int8.onnx.part"
     assert part.is_file(), "取消后应保留 .part 以便续传"
     assert 0 < part.stat().st_size < len(big)
     assert not local_speech.model_ready(root)
@@ -612,9 +612,9 @@ def test_url_builders_use_version_and_mirror(monkeypatch):
     assert len(urls) == 1 and "releases/download/v" in urls[0] and local_speech.RUNTIME_ASSET in urls[0]
     urls_m = local_speech.runtime_urls({"mirror": "https://mirror.example/"})
     assert urls_m[0].startswith("https://mirror.example/https://github.com/")
-    m_urls = local_speech.model_urls("base-tokens.txt", {})
+    m_urls = local_speech.model_urls("small-tokens.txt", {})
     assert m_urls[0].startswith("https://hf-mirror.com/") and m_urls[1].startswith("https://huggingface.co/")
     monkeypatch.setenv("DELTOS_SPEECH_MIRROR", "https://env-mirror.example/")
-    assert local_speech.model_urls("base-tokens.txt", {"mirror": "https://ignored/"})[0].startswith(
+    assert local_speech.model_urls("small-tokens.txt", {"mirror": "https://ignored/"})[0].startswith(
         "https://env-mirror.example/"
     )

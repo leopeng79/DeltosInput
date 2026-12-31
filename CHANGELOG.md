@@ -6,6 +6,108 @@ this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.7.0] - 2026-12-31
+
+**Instant translation** arrives: press `F8` to turn it on, hover any word for a dictionary card with
+phonetics and read-aloud, or drag-select a sentence for a full translation that stays on screen while
+you read. Speech recognition moves up to **Whisper small** and gains offline **Kokoro read-aloud**
+with female / male voices; a free **Tencent Hunyuan** engine joins the front of the automatic
+fallback chain; and the popup is rebuilt as a white card with pin, close and dynamic sizing.
+
+### Added
+
+- **Instant translation (`F8` toggle)** — replaces the old "select text then press F8" flow:
+  - `F8` (or the tray / ☰ menu entry **Instant translation**) turns instant translation on or off;
+    a centre-screen toast (`ui_toast.ToastWindow`, white card + soft shadow, fade-in-up / fade-out-down,
+    about 1 s) confirms `Instant translation is on` / `off`. State is saved to
+    `config.json → instant_enabled` (default `false`); `instant_hotkey` defaults to `F8` and an older
+    `select_hotkey` is migrated automatically on first start.
+  - **Hover word lookup** — resting the mouse on an English word or Chinese term for
+    `instant_hover_ms` (default 450 ms) opens a card beside the cursor with the word, US / UK phonetics
+    and definitions from Youdao Dictionary (`dictionary.py`, free, no key). Text is read with Windows
+    UI Automation (`win_uia.word_at_point`), with a Win32 `Edit` fallback (`EM_CHARFROMPOS` +
+    `EM_POSFROMCHAR` character-cell check); UIA results are validated against the text's bounding
+    rectangles so blank areas no longer return the "nearest" word.
+  - **Drag-select sentence translation** — releasing the mouse after a drag (> 6 px) translates the
+    selected text with the active engine and fallback chain, shows the translation in a card and
+    records it in History. A click without dragging dismisses unpinned cards.
+  - **Mouse watcher** (`win_mouse.MouseWatcher`) — background polling (40 ms while instant
+    translation is on, 150 ms while off), hover / drag-select / click / leave events, no low-level
+    mouse hook. Moving the mouse > 80 px away from the trigger point raises a leave event.
+- **Popup redesign (`ui_popup.PopupWindow`)** — white floating card with 16 px radius and a soft
+  drop shadow (18 px transparent margin so the shadow is never clipped), dynamic width (220–420 px
+  by content) and body height (up to 240 px, then a thin scrollbar). Title row gains **pin** (stays
+  open, footer `Pinned · drag anywhere`, drag the card anywhere on screen) and **×** close buttons;
+  pinned cards are not overwritten by new results (new results open in an extra card) and are reset
+  when instant translation is hidden.
+- **Read-aloud (offline TTS)** — a speaker button on every card reads the word or translation aloud
+  with **Kokoro v1.0** (`kokoro-multi-lang-v1_0`, multi-language female / male voices, `speech.tts.voice`
+  = `female` / `male`, switchable right on the card); `speech.tts.enabled` turns it off. Synthesis runs
+  asynchronously and a second click interrupts the previous utterance; without the model a toast
+  explains why.
+- **Tencent Hunyuan engine (`hunyuan`)** — free anonymous endpoint (`translate.hunyuan.tencent.com`:
+  anonymous login → SSE streaming translate, parsed in pure Python, no key); maps `zh-CN` / `zh-TW`
+  and skips Bengali; becomes the first engine of `auto`:
+  **Tencent Hunyuan → Caiyun → Mozhi (Yandex) → MyMemory → Google** (then OpenAI-compatible and
+  custom engines).
+- **Whisper small + Kokoro model downloader** — the local engine now runs **Whisper small** int8
+  (encoder 107.2 MB + decoder 250.1 MB + tokens 0.8 MB ≈ 358 MB, `csukuangfj/sherpa-onnx-whisper-small`,
+  SHA256 pinned); the one-click first-use download fetches runtime + recognition model + the Kokoro
+  read-aloud archive (≈ 720 MB total, resumable, SHA256 verified, safe tar.bz2 extraction with path
+  traversal and symlink checks). The offline packages bundle all three under `models/runtime/`,
+  `models/whisper-small/` and `models/kokoro-multi-lang-v1_0/`.
+- **Speech Input Settings** gains read-aloud on/off and voice selection; the first-use guide shows
+  the new download size.
+- **Tests** — new `tests/test_instant.py` (88 cases: popup kind lifecycle, dynamic sizing, pin /
+  unpin timers, dragging, extra popups, theme / language / voice sync, UIA bounding-box checks, Edit
+  character-cell checks, click / leave events, controller flows with the real thread pool),
+  `tests/test_hunyuan.py` (20 cases) and `tests/test_tts.py` (28 cases).
+
+### Changed
+
+- **Sentence translations stay while you read** — a sentence card is protected: while a sentence
+  translation is in flight or an unpinned sentence card is visible, hover lookup is ignored, moving
+  the mouse away keeps the card, and clicking elsewhere dismisses it and restores hover lookup.
+  Stale in-flight results (after a click or a new trigger) are dropped via a trigger sequence number.
+  A pinned sentence card no longer blocks hover lookup.
+- **Reading time scales with text length** — word cards use `popup_timeout_ms` (default 6 s);
+  sentence cards use `base + 0.1 s per character` (longer of source / translation), capped at 30 s,
+  and the footer shows the remaining seconds.
+- **Hotkey Settings** third row renamed from "selection translation" to "instant translation toggle";
+  tray / ☰ menu entry is now a checkable **Instant translation (F8)**.
+- **Speech engines** — `speech.local.models_dir` layout now expects `whisper-small/` and
+  `kokoro-multi-lang-v1_0/`; `models/whisper-base/` is no longer used.
+- **Build scripts** — `build_green.py`, `build_installer.py`, `build_release.py` and the demo GIF
+  script now move stale build output to `_build_stale/` instead of deleting it in bulk (same-drive
+  rename, instant and reversible).
+- **Demo GIF** regenerated (960×600, 379 frames, 30.3 s) with two new scenes: F8 → toast → hover a
+  word → dictionary card, and drag-select a sentence → card stays while hovering other words → pin
+  and drag. Captions, engine menu (Tencent Hunyuan) and brand chips updated.
+- **README (EN / zh-CN)** rewritten for v0.7.0: instant translation section, download sizes
+  (57 / 89 / 642 / 690 MB), Whisper small + Kokoro, Tencent Hunyuan, new configuration keys and
+  screenshots (`docs/images/instant-*.png`).
+
+### Fixed
+
+- Hover lookup no longer pops up "nearest word" garbage on blank areas (UIA bounding rectangles and
+  Edit character-cell validation).
+- Cards no longer stay on screen after clicking the desktop or moving the mouse away (click / leave
+  events → `dismiss_popups`), while pinned cards are kept.
+- Hovering another word no longer replaces a sentence translation that is being read, and moving the
+  mouse no longer closes it.
+- Long sentence translations no longer auto-close after a flat 6 seconds.
+- Hunyuan SSE responses with non-UTF-8 charset no longer garble Chinese text.
+- Read-aloud text no longer swallows line breaks (kept as paragraph boundaries), and the downloaded
+  read-aloud archive / `.tmp` folder is cleaned up after extraction.
+
+### Docs
+
+- `README.md`, `README.zh-CN.md`, `docs/DEVELOPMENT.zh-CN.md`, the in-app `使用说明.txt` /
+  `Usage_EN.txt` and the demo GIF updated for v0.7.0.
+- Test suite: **511 passed** (unit + offscreen GUI), `pyflakes` clean, `main.py --check` OK; both
+  release packages extracted and verified with `DeltosInput.exe --check` (offline: Whisper small +
+  Kokoro loaded; lightweight: models missing as expected).
+
 ## [0.6.0] - 2026-12-18
 
 The window now grows on **both** sides (input *and* translated preview), translation engines can be

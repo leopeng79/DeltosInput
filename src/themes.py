@@ -669,14 +669,15 @@ def menu_qss(name: str) -> str:
 
 @lru_cache(maxsize=32)
 def _popup_qss_resolved(resolved: str) -> str:
-    """生成划词弹窗样式表（按已解析调色板名缓存）。"""
+    """生成即时翻译弹窗样式表（按已解析调色板名缓存）。"""
     p = _palette_resolved(resolved)
-    radius = int(p["radius"])
+    radius = max(16, int(p["radius"]) + 4)
+    btn_radius = 7
     return (
         """
 QFrame#popupCard {
-    background: %(bg)s;
-    border: %(bw)spx solid %(border)s;
+    background: %(surface)s;
+    border: %(bw)spx solid %(surface_border)s;
     border-radius: %(radius)spx;
 }
 %(font)sQLabel#srcLabel {
@@ -693,16 +694,89 @@ QTextBrowser#bodyText {
     color: %(field_text)s;
     font-size: 17px;
 }
+QTextBrowser#bodyText QScrollBar:vertical {
+    background: transparent;
+    width: 6px;
+    margin: 2px 0px 2px 2px;
+}
+QTextBrowser#bodyText QScrollBar::handle:vertical {
+    background: %(scroll_handle)s;
+    min-height: 24px;
+    border-radius: 3px;
+}
+QTextBrowser#bodyText QScrollBar::handle:vertical:hover {
+    background: %(accent)s;
+}
+QTextBrowser#bodyText QScrollBar::add-line:vertical,
+QTextBrowser#bodyText QScrollBar::sub-line:vertical {
+    height: 0px;
+    background: transparent;
+}
+QTextBrowser#bodyText QScrollBar::add-page:vertical,
+QTextBrowser#bodyText QScrollBar::sub-page:vertical {
+    background: transparent;
+}
+QLabel#phoneticLabel {
+    color: %(muted)s;
+    font-size: 13px;
+}
+QPushButton#pinButton, QPushButton#closeButton {
+    background: transparent;
+    border: none;
+    border-radius: %(btn_radius)spx;
+    padding: 0px;
+}
+QPushButton#pinButton:hover, QPushButton#closeButton:hover {
+    background: %(btn_hover)s;
+}
+QPushButton#pinButton:pressed, QPushButton#closeButton:pressed {
+    background: %(btn_press)s;
+}
+QPushButton#pinButton:checked {
+    background: %(badge_bg)s;
+}
+QPushButton#speakButton {
+    color: %(text)s;
+    background: %(surface)s;
+    border: 1px solid %(field_border)s;
+    border-radius: 13px;
+    padding: 4px 12px 4px 8px;
+    font-size: 12px;
+}
+QPushButton#speakButton:hover {
+    border-color: %(accent)s;
+    color: %(accent)s;
+}
+QPushButton#voiceButton {
+    color: %(muted)s;
+    background: transparent;
+    border: 1px solid %(field_border)s;
+    border-radius: 13px;
+    padding: 4px 12px;
+    font-size: 12px;
+}
+QPushButton#voiceButton:hover {
+    border-color: %(accent)s;
+    color: %(accent)s;
+}
 """
         % {
-            "bg": p["bg"],
+            "surface": p.get("menu_bg", p["bg"]),
+            "surface_border": p.get("menu_border", p["border"]),
             "bw": p["border_width"],
-            "border": p["border"],
             "radius": radius,
+            "btn_radius": btn_radius,
             "font": _font_rule(p),
             "muted": p["muted"],
             "hint": p["hint"],
             "field_text": p["field_text"],
+            "text": p["text"],
+            "field_border": p["field_border"],
+            "scroll_handle": p["field_border"],
+            "btn_hover": p["btn_hover"],
+            "btn_press": p["btn_press"],
+            "badge_bg": p["badge_bg"],
+            "accent": p["accent"],
         }
     )
 

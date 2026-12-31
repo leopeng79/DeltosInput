@@ -107,31 +107,45 @@ USAGE_TEXT = """DeltosInput（绿色版）
 ===================
 
 一、这是什么
-  边写边译 / 划词翻译小工具，绿色软件：不写注册表、不装 Python、不装依赖。
+  边写边译 / 即时翻译 / 语音输入 / 离线朗读小工具，绿色软件：不写注册表、不装 Python、不装依赖。
   整个「DeltosInput」文件夹拷到任意电脑（Windows 10/11 64 位）双击 DeltosInput.exe 即可使用。
 
 二、怎么启动
   1. 双击本目录下的 DeltosInput.exe；
   2. 系统托盘出现蓝色「DeltosInput」图标即启动成功（首次启动 Windows 可能提示防火墙，选择「允许」或直接关闭均可）；
   3. 按 F9 显示/隐藏浮窗，在浮窗里输入中文，右侧实时显示英文译文，Enter 上屏并发送；
-  4. 选中任意文字后按 F8 划词翻译，结果弹窗 6 秒后自动消失；
+  4. 即时翻译（默认热键 F8 打开 / 关闭，也可在托盘菜单勾选「即时翻译」）：
+     · 打开后，把鼠标停在任意应用里的英文单词 / 中文词语上约 0.45 秒，鼠标旁立即弹出翻译窗口，
+       显示原文、音标（英文为美式 / 英式音标，中文为拼音）与释义；点弹窗底部的小喇叭图标即可
+       朗读该单词，点「女声 / 男声」可随时切换朗读声音；
+     · 用鼠标划选一段文字后松开左键，立即弹出翻译窗口翻译所选文本（中文译成英文，其他语言译成中文），
+       同样可点小喇叭朗读文本、切换男女声；
+     · 弹窗为白色浮层卡片，尺寸随内容自动伸缩（单个单词紧凑，长文本自动变宽变高并出现滚动）；
+       点弹窗右上角的图钉按钮可固定窗口（不再自动关闭），固定后按住弹窗即可拖动到桌面任意位置；
+       单词弹窗在鼠标单击别处或移开时立即收起，约 6 秒后也会自动关闭；
+       整段翻译弹窗不会因为鼠标划过其他单词而被打断（只在单击别处、点「×」、按 F8 或超时后收起），
+       且自动关闭时间随文本长度增加（基础 6 秒 + 每字符 0.1 秒，最长 30 秒），给足阅读时间；
+       再按 F8 关闭即时翻译时，所有弹窗（含已固定）一起收起；
+     · 再按一次 F8 关闭即时翻译；打开 / 关闭时屏幕中央会弹出「即时翻译已打开 / 已关闭」提示，
+       约 1 秒后平滑淡出；
   5. 按 F10 或点标题栏小麦克风图标语音输入：按一下开始录音（麦克风旁显示红色倒计时，状态栏显示
      「● 聆听中 · 剩余 m:ss（最长 m:ss）— 再按 F10 或点麦克风结束」），再按一下（或再点麦克风）结束并识别，
      识别文本自动填入输入框（已有文字时追加在后面，不覆盖）并翻译（开启「自动发送」时译文直接上屏并回车）；
      最长录音秒数由 config.json 的 speech 里配置的语音引擎 max_seconds 决定。
      【语音模型】轻量包未内置语音模型：首次点麦克风 / 按 F10 会弹出「启用语音输入」引导，点「一键下载并启用」
-     即可自动下载本地离线语音运行时 + 多语言 Whisper base 量化模型（约 165 MB，支持断点续传与 SHA256 校验），
-     下载完成后即可离线语音输入（免费、无需 API Key、录音不离开本机）；若下载了「离线完整包」，models/ 文件夹
-     已内置运行时与模型，开箱即用。也可在菜单「语音输入设置…」中改用云端 / 自建语音引擎（OpenAI、Groq、
-     SiliconFlow、本机 whisper 服务等）并检测麦克风。
+     即可自动下载本地离线语音运行时 + Whisper small 多语言量化识别模型 + Kokoro 离线朗读模型
+     （合计约 700 MB，支持断点续传与 SHA256 校验），下载完成后即可离线语音输入与翻译朗读
+     （免费、无需 API Key、录音与朗读都在本机完成）；若使用「离线完整包」，models/ 文件夹已内置
+     运行时与全部模型，开箱即用。也可在菜单「语音输入设置…」中改用云端 / 自建语音引擎（OpenAI、Groq、
+     SiliconFlow、本机 whisper 服务等）、选择朗读声音（女声 / 男声）并检测麦克风。
   6. 一键清空 / 恢复 / 历史回填：点标题栏「清空」清空长文本（清空前文本自动存档）；点「恢复」按输入顺序
      找回最近 10 次文本，可连续点击逐步往前翻；更早的到「历史记录」里单击任意一条即可填回输入框重新翻译。
 
 二·补、浮窗怎么用更顺手（不挡页面）
   - 浮窗默认只有两行高度的紧凑形态：输入文字变多、或右侧译文变长时都会自动增高，文字下方始终保留
     一行空余，任一侧清空后自动回落（最多 8 行，再多在各自区域内滚动）；
-  - 标题栏引擎下拉栏可切换翻译引擎（自动 / 彩云小译 / MyMemory / Google / Mozhi（Yandex） / OpenAI 兼容 /
-    已添加的自定义引擎），最底部的「＋ 自定义翻译引擎…」可打开自定义引擎管理对话框：
+  - 标题栏引擎下拉栏可切换翻译引擎（自动 / 腾讯混元 / 彩云小译 / Mozhi（Yandex） / MyMemory / Google /
+    OpenAI 兼容 / 已添加的自定义引擎），最底部的「＋ 自定义翻译引擎…」可打开自定义引擎管理对话框：
     从 11 个模板（DeepL Free、LibreTranslate、Ollama、OpenAI、Gemini、Groq、Mistral、OpenRouter、
     DeepSeek、Azure Translator、Google Cloud Translation）一键添加，或填写通用 HTTP 接口，
     点「测试连接」确认可用后保存即生效（无需改 JSON、无需重启）；托盘菜单「翻译引擎 ▸ 自定义翻译引擎…」
@@ -145,7 +159,7 @@ USAGE_TEXT = """DeltosInput（绿色版）
       时钟图标   = 历史记录（以前翻译过的文本，可搜索、单击任意一条填回输入框重新翻译、复制译文、删除/清空）
       图钉图标   = 钉住（勾选后始终置顶并锁定位置与大小，不会被误拖动；不勾选时点到浏览器会自动退到后面）
       箭头图标   = 收起 / 展开（收起后只剩一条标题栏，不挡页面）
-      ☰ 图标    = 菜单（与托盘右键同一份菜单，含「语音输入」「历史记录…」「快捷键设置…」等）
+      ☰ 图标    = 菜单（与托盘右键同一份菜单，含「即时翻译」「语音输入」「历史记录…」「快捷键设置…」等）
       X 图标     = 关闭
   - 标题栏上的按钮（钉住、折叠展开、清空、恢复、历史记录等）都不会清空或重置你已输入的文本；
   - 点徽标「简体中文 ⇄ English」可一键反向；拖标题栏可移动窗口（钉住锁定后不可拖动）；
@@ -154,14 +168,17 @@ USAGE_TEXT = """DeltosInput（绿色版）
 
 三、配置
   config.json 就在本目录（exe 旁边），改完保存即可生效（热键需重启程序）。
-  - float_hotkey / select_hotkey / voice_hotkey：浮窗 / 划词 / 语音输入热键，默认 F9 / F8 / F10；
+  - float_hotkey / instant_hotkey / voice_hotkey：浮窗 / 即时翻译开关 / 语音输入热键，默认 F9 / F8 / F10；
+  - instant_enabled / instant_hover_ms：即时翻译是否默认开启（默认 false）/ 悬停取词延迟毫秒（默认 450）；
   - source_lang / target_lang：翻译方向，默认 zh-CN -> en；
-  - engine：auto（默认，自动回退）/ caiyun / mymemory / google / mozhi / openai，或自定义引擎的 key；
+  - engine：auto（默认，腾讯混元 → 彩云小译 → Mozhi → MyMemory → Google 自动回退）/
+    hunyuan / caiyun / mozhi / mymemory / google / openai，或自定义引擎的 key；
   - 使用 OpenAI 兼容接口：填 openai.base_url / api_key / model；
   - 语音输入（推荐在菜单「语音输入设置…」中配置，保存即生效）：
-    · speech.local：本地离线语音（sherpa-onnx + Whisper base 多语言 int8 模型），enabled=true 且模型就绪时
-      可用；models_dir 留空表示程序目录下的 models/；max_seconds 默认 60（5~300）；threads=0 自动；mirror 可填
-      下载镜像前缀（例如 https://ghproxy.net/）；
+    · speech.local：本地离线语音（sherpa-onnx + Whisper small 多语言 int8 识别模型 + Kokoro 离线朗读模型），
+      enabled=true 且模型就绪时可用；models_dir 留空表示程序目录下的 models/；max_seconds 默认 60（5~300）；
+      threads=0 自动；mirror 可填下载镜像前缀（例如 https://ghproxy.net/）；
+    · speech.tts：翻译朗读开关与声音（enabled=true / false，voice="female" 女声 或 "male" 男声）；
     · speech.openai：云端 / 自建 OpenAI 兼容 /audio/transcriptions（默认 https://api.openai.com/v1、whisper-1）；
     · speech.custom_engines：其它 OpenAI 兼容或通用 HTTP 语音引擎；
     · speech.engine：auto（默认，本地优先，其次已配置的云端引擎）/ local / openai / 自定义 key。
@@ -178,9 +195,13 @@ USAGE_TEXT = """DeltosInput（绿色版）
     %APPDATA%\\Microsoft\\Windows\\Start Menu\\Programs\\Startup\\DeltosInput.lnk）。
 
 六、说明
-  - 翻译走网络（彩云小译 / Mozhi（Yandex） / MyMemory / Google 免费接口自动回退），首次使用需联网；
-  - 本地语音模型为第三方开源权重（sherpa-onnx 运行时 Apache-2.0；Whisper base 模型 MIT），首次下载需联网，
-    存放于本目录 models/ 文件夹；离线完整包已内置，更新软件时整包替换即可；云端语音引擎仍需自备 API Key；
+  - 翻译走网络（腾讯混元匿名网页接口 / 彩云小译 / Mozhi（Yandex） / MyMemory / Google 免费接口自动回退），
+    首次使用需联网；
+  - 悬停取词通过 Windows UI Automation 读取屏幕文字（RichEdit / 浏览器 / Office 等）；普通 Win32 输入框
+    自动改用 EM_CHARFROMPOS 取词，密码框一律跳过；取不到词时不会弹窗；
+  - 本地语音模型为第三方开源权重（sherpa-onnx 运行时 Apache-2.0；Whisper small 模型 MIT；Kokoro v1.0
+    朗读模型 Apache-2.0），首次下载需联网，存放于本目录 models/ 文件夹；离线完整包已内置，更新软件时
+    整包替换即可；云端语音引擎仍需自备 API Key；
   - 免费接口偶尔限流，此时会自动切换到下一个引擎，稍等片刻即可；Mozhi 为社区维护的免费代理，
     zh-TW 会按简体中文输出，需要繁体或更高质量请添加 DeepL / Azure / Google Cloud 等自定义引擎。
 """
@@ -190,9 +211,9 @@ USAGE_TEXT_EN = """DeltosInput (Portable Edition)
 ===========================
 
 1. What is this
-  A tiny "write & translate" / "translate selection" tool for Windows 10/11 (64-bit).
-  Portable: no registry entries, no Python, no dependencies. Copy the whole folder
-  to any PC and double-click DeltosInput.exe.
+  A tiny "write & translate" / instant translation / voice input / offline read-aloud tool for
+  Windows 10/11 (64-bit). Portable: no registry entries, no Python, no dependencies. Copy the
+  whole folder to any PC and double-click DeltosInput.exe.
 
 2. Getting started
   1) Double-click DeltosInput.exe in this folder.
@@ -200,22 +221,41 @@ USAGE_TEXT_EN = """DeltosInput (Portable Edition)
      first launch - "Allow" or simply close the prompt).
   3) Press F9 to show/hide the floating window. Type Chinese in the box; the English
      translation appears on the right in real time. Press Enter to paste it and send.
-  4) Select any text and press F8 to translate the selection; the popup closes by itself
-     after 6 seconds.
+  4) Instant translation (default hotkey F8 toggles it on/off; also in the tray menu):
+     - When enabled, hover the mouse over an English word or Chinese term in any app for
+       about 0.45 seconds: a popup appears next to the cursor with the original text, its
+       phonetic transcription (US/UK IPA for English, pinyin for Chinese) and definitions.
+       Click the speaker icon at the bottom of the popup to read the word aloud; click
+       "Female / Male" to switch the read-aloud voice at any time.
+     - Select some text with the mouse and release the button: a popup immediately translates
+       the selected text (Chinese to English, other languages to Chinese). It also has the
+       speaker icon and voice switch.
+     - The popup is a white floating card that resizes to fit its content (compact for a single
+       word, wider and taller with scrolling for long text). Click the pin button at the top-right
+       to keep it on screen (no auto-close); when pinned, drag the card anywhere on the desktop.
+       A word popup closes when you click elsewhere or move the mouse away (or after 6 seconds).
+       A whole-passage translation popup is not replaced when the mouse passes over other words:
+       it stays until you click elsewhere, click the x button, press F8 or it times out, and its
+       timeout grows with the text length (6 s + 0.1 s per character, up to 30 s).
+       Turning instant translation off (F8) closes all popups.
+     - Press F8 again to turn instant translation off. When toggled, a toast appears in the
+       center of the screen ("Instant translation on / off") and fades out smoothly after
+       about 1 second.
   5) Press F10 or click the mic icon in the title bar for voice input: press once to record
      (a red countdown badge beside the mic shows the time left and the status bar shows a
      live timer), press again (or click the mic again) to stop and recognize; the recognized
      text is filled in (appended after anything already typed) and translated (with auto-send
      on, the translation is pasted with Enter). The longest recording is set by the speech
      engine's max_seconds in config.json.
-     SPEECH MODEL: the lightweight package does not bundle a speech model. The first time you
+     SPEECH MODELS: the lightweight package does not bundle speech models. The first time you
      click the mic (or press F10) an "Enable Voice Input" guide pops up: click "Download & Enable"
-     to fetch the local offline speech runtime and the multilingual Whisper base quantized model
-     (about 165 MB, resumable download with SHA256 verification). After that voice input works
-     offline - free, no API key, audio never leaves your PC. The "offline" package already
-     includes runtime + model in its models/ folder. You can also switch to a cloud / self-hosted
-     engine (OpenAI, Groq, SiliconFlow, local whisper server...) and check your microphone in
-     "Speech Input Settings..." from the menu.
+     to fetch the local offline speech runtime + the multilingual Whisper small quantized model
+     + the Kokoro offline read-aloud model (about 700 MB in total, resumable download with
+     SHA256 verification). After that voice input and read-aloud work offline - free, no API
+     key, audio stays on your PC. The "offline" package already includes runtime + models in
+     its models/ folder. You can also switch to a cloud / self-hosted engine (OpenAI, Groq,
+     SiliconFlow, local whisper server...), pick the read-aloud voice (female / male) and check
+     your microphone in "Speech Input Settings..." from the menu.
   6) Clear / Restore / History: click "clear" to empty a long draft in one click (the text is
      saved first); click "restore" to bring back the last 10 inputs in input order - click
      repeatedly to step further back. Older texts are in History: single-click any entry to
@@ -225,11 +265,11 @@ USAGE_TEXT_EN = """DeltosInput (Portable Edition)
   - Starts at a compact two-line height: the window grows as you type more lines AND as the
     translation gets longer, always keeping one spare line below the text, and shrinks back
     when either side is cleared (up to 8 lines; longer text scrolls inside its own box).
-  - The engine drop-down in the title bar switches engines (Auto / Caiyun / MyMemory / Google /
-    Mozhi (Yandex) / OpenAI-compatible / your custom engines). Its last item,
-    "+ Custom translation engine...", opens the Engine Manager dialog: add one from 11 templates
-    (DeepL Free, LibreTranslate, Ollama, OpenAI, Gemini, Groq, Mistral, OpenRouter, DeepSeek,
-    Azure Translator, Google Cloud Translation) or fill in a generic HTTP API, click
+  - The engine drop-down in the title bar switches engines (Auto / Tencent Hunyuan / Caiyun /
+    Mozhi (Yandex) / MyMemory / Google / OpenAI-compatible / your custom engines). Its last
+    item, "+ Custom translation engine...", opens the Engine Manager dialog: add one from 11
+    templates (DeepL Free, LibreTranslate, Ollama, OpenAI, Gemini, Groq, Mistral, OpenRouter,
+    DeepSeek, Azure Translator, Google Cloud Translation) or fill in a generic HTTP API, click
     "Test connection", then Save - no JSON editing, no restart. The tray menu
     "Translation Engine > Custom translation engine..." opens the same dialog.
   - Title-bar buttons are icons; hover to see their names:
@@ -243,7 +283,7 @@ USAGE_TEXT_EN = """DeltosInput (Portable Edition)
                 copy, delete, clear all)
       Pin     = pin on top AND lock position and size (not dragged by accident); unpin to move / resize
       Chevron = collapse to / expand from the title bar
-      Menu    = same menu as the tray icon (Voice Input, History..., Hotkey Settings...)
+      Menu    = same menu as the tray icon (Instant Translate, Voice Input, History..., Hotkey Settings...)
       X       = close
   - Toolbar buttons (pin, collapse/expand, clear, restore, history, ...) never clear or reset
     the text you have typed.
@@ -254,16 +294,21 @@ USAGE_TEXT_EN = """DeltosInput (Portable Edition)
 
 4. Configuration
   config.json sits next to the exe. Edit and save; hotkeys take effect after a restart.
-  - float_hotkey / select_hotkey / voice_hotkey : hotkeys, default F9 / F8 / F10
+  - float_hotkey / instant_hotkey / voice_hotkey : hotkeys, default F9 / F8 / F10
+  - instant_enabled / instant_hover_ms : whether instant translation starts enabled (default false) /
+    hover delay in milliseconds (default 450)
   - source_lang / target_lang     : translation direction, default zh-CN -> en
-  - engine                        : auto (default, smart fallback) / caiyun / mymemory / google / mozhi / openai, or a custom engine key
+  - engine                        : auto (default: Tencent Hunyuan -> Caiyun -> Mozhi -> MyMemory -> Google) /
+                                    hunyuan / caiyun / mozhi / mymemory / google / openai, or a custom engine key
   - ui.lang                       : auto (default, follow system) / zh / en  (interface language)
   - OpenAI-compatible engine      : fill openai.base_url / api_key / model
   - Voice input (best configured in "Speech Input Settings..." from the menu; applies on save):
-    * speech.local   : local offline speech (sherpa-onnx + Whisper base multilingual int8 model);
-                       available when enabled=true and the model is present; models_dir empty means
-                       models/ next to the exe; max_seconds default 60 (5-300); threads=0 = auto;
-                       mirror = optional download mirror prefix (e.g. https://ghproxy.net/).
+    * speech.local   : local offline speech (sherpa-onnx + Whisper small multilingual int8 model
+                       + Kokoro offline read-aloud model); available when enabled=true and the models
+                       are present; models_dir empty means models/ next to the exe; max_seconds default
+                       60 (5-300); threads=0 = auto; mirror = optional download mirror prefix
+                       (e.g. https://ghproxy.net/).
+    * speech.tts     : read-aloud switch and voice (enabled=true / false, voice="female" or "male").
     * speech.openai  : cloud / self-hosted OpenAI-compatible /audio/transcriptions
                        (default https://api.openai.com/v1, whisper-1).
     * speech.custom_engines : other OpenAI-compatible or generic HTTP speech engines.
@@ -282,12 +327,16 @@ USAGE_TEXT_EN = """DeltosInput (Portable Edition)
     %APPDATA%\\Microsoft\\Windows\\Start Menu\\Programs\\Startup\\DeltosInput.lnk).
 
 7. Notes
-  - Translation needs the internet (free Caiyun / Mozhi (Yandex) / MyMemory / Google endpoints with
-    automatic fallback); the first use requires a connection.
-  - The local speech model is third-party open-source weights (sherpa-onnx runtime Apache-2.0;
-    Whisper base model MIT). The first download needs the internet and is stored in models/ next to
-    the exe. The offline package already bundles it - replace the whole folder when upgrading.
-    Cloud speech engines still need your own API key.
+  - Translation needs the internet (Tencent Hunyuan anonymous web endpoint / Caiyun / Mozhi
+    (Yandex) / MyMemory / Google free endpoints with automatic fallback); the first use requires
+    a connection.
+  - Hover lookup reads on-screen text through Windows UI Automation (RichEdit / browsers / Office,
+    etc.); plain Win32 edit boxes fall back to EM_CHARFROMPOS, and password fields are always
+    skipped. No popup appears when no word can be read.
+  - Local speech models are third-party open-source weights (sherpa-onnx runtime Apache-2.0;
+    Whisper small model MIT; Kokoro v1.0 read-aloud model Apache-2.0). The first download needs
+    the internet and is stored in models/ next to the exe. The offline package already bundles
+    them - replace the whole folder when upgrading. Cloud speech engines still need your own API key.
   - Free endpoints are occasionally rate-limited; DeltosInput switches to the next engine
     automatically - just wait a moment. Mozhi is a community-run free proxy and maps zh-TW to
     Simplified Chinese; add DeepL / Azure / Google Cloud (or another custom engine) for Traditional
@@ -463,16 +512,44 @@ def build_argv(python: str, keep_tmp: bool) -> list:
     return argv
 
 
+STALE_DIR: str = os.path.join(PROJECT_DIR, "_build_stale")
+
+
+def retire_dir(path: str) -> str:
+    """把旧构建目录改名移入 ``_build_stale/`` 留存（不删除文件，同盘改名秒完成且可回退）。
+
+    Args:
+        path: 需要移走的目录。
+
+    Returns:
+        改名后的新路径；目录不存在时返回空字符串。
+    """
+    if not os.path.isdir(path):
+        return ""
+    os.makedirs(STALE_DIR, exist_ok=True)
+    base = os.path.basename(os.path.normpath(path))
+    stamp = time.strftime("%Y%m%d-%H%M%S")
+    dest = os.path.join(STALE_DIR, "%s-%s" % (base, stamp))
+    suffix = 1
+    while os.path.exists(dest):
+        suffix += 1
+        dest = os.path.join(STALE_DIR, "%s-%s-%d" % (base, stamp, suffix))
+    shutil.move(path, dest)
+    return dest
+
+
 def _clean_tmp() -> None:
-    """清理 ``代码/build_tmp`` 中间文件。"""
-    if os.path.isdir(BUILD_TMP):
-        shutil.rmtree(BUILD_TMP, ignore_errors=True)
+    """清理 ``代码/build_tmp`` 中间文件（改名留存，不直接删除）。"""
+    retired = retire_dir(BUILD_TMP)
+    if retired:
+        print("[build_green] 旧中间目录已改名留存: %s" % retired)
 
 
 def _clean_old_dist() -> None:
-    """删除上一次构建的绿色版目录，避免残留旧文件。"""
-    if os.path.isdir(GREEN_DIR):
-        shutil.rmtree(GREEN_DIR, ignore_errors=True)
+    """移走上一次构建的绿色版目录，避免残留旧文件（改名留存，不直接删除）。"""
+    retired = retire_dir(GREEN_DIR)
+    if retired:
+        print("[build_green] 旧产物目录已改名留存: %s" % retired)
 
 
 def build_green(keep_tmp: bool = False) -> int:

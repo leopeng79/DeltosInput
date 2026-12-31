@@ -1,24 +1,29 @@
-"""本地离线语音识别支持（sherpa-onnx 运行时 + Whisper base 多语言 int8 量化模型）。
+"""本地离线语音支持：Whisper small 语音识别 + Kokoro 离线朗读（sherpa-onnx 运行时）。
 
-纯 Python 实现，不依赖 Qt，供 speech.py（本地语音引擎）、ui_speech.py（下载引导 /
-语音设置界面）与构建脚本复用。
+纯 Python 实现，不依赖 Qt，供 speech.py（本地语音引擎 / 朗读）、ui_speech.py
+（下载引导 / 语音设置界面）与构建脚本复用。
 
 绿色目录约定（模型跟随程序目录；可用 config ``speech.local.models_dir`` 或环境变量
 ``DELTOS_MODELS_DIR`` 覆盖）::
 
     <程序目录>/models/
         runtime/sherpa_onnx/...          sherpa-onnx 运行时（Python 封装 + DLL，首次使用时下载）
-        whisper-base/
-            base-encoder.int8.onnx       Whisper base 多语言编码器（int8 量化）
-            base-decoder.int8.onnx       Whisper base 多语言解码器（int8 量化）
-            base-tokens.txt              词表
+        whisper-small/
+            small-encoder.int8.onnx      Whisper small 多语言编码器（int8 量化）
+            small-decoder.int8.onnx      Whisper small 多语言解码器（int8 量化）
+            small-tokens.txt             词表
+        kokoro-multi-lang-v1_0/          Kokoro 离线朗读模型（中英文多声线）
+            model.onnx / voices.bin / tokens.txt / lexicon-*.txt / *.fst
+            dict/ / espeak-ng-data/
 
-轻量安装包首次点麦克风时由 :class:`SpeechAssetsInstaller` 下载上述运行时与模型
-（约 165 MB，支持断点续传、SHA256 校验、镜像前缀）；离线完整包已内置 ``models/``，
-开箱即用。下载源：
+轻量安装包首次点麦克风时由 :class:`SpeechAssetsInstaller` 下载上述运行时、识别模型
+与朗读模型（约 720 MB，支持断点续传、SHA256 校验、镜像前缀）；离线完整包已内置
+``models/``，开箱即用。下载源：
 - 运行时：本仓库 GitHub Release 资产 ``DeltosInput-speech-runtime-sherpa-onnx-2.0.4-win64.zip``；
-- 模型：hf-mirror.com（优先，国内直连）与 huggingface.co（回退）上的
-  ``csukuangfj/sherpa-onnx-whisper-base``（MIT / 模型权重遵循上游 Whisper 许可）。
+- 识别模型：hf-mirror.com（优先，国内直连）与 huggingface.co（回退）上的
+  ``csukuangfj/sherpa-onnx-whisper-small``（模型权重遵循上游 Whisper 许可）；
+- 朗读模型：``k2-fsa/sherpa-onnx`` Release 的 ``kokoro-multi-lang-v1_0.tar.bz2``
+  （Apache-2.0 / 模型权重遵循上游 Kokoro 许可）。
 """
 
 from __future__ import annotations
@@ -27,8 +32,11 @@ import hashlib
 import importlib
 import io
 import os
+import re
 import shutil
 import sys
+import tarfile
+import tempfile
 import threading
 import time
 import wave
@@ -53,20 +61,55 @@ RUNTIME_SHA256 = "c94d7382ab16440853cedb85052f57eec3d0d14be2255c4b09bbdf5903beb2
 #: 运行时下载地址（GitHub Release，版本号跟随 engines.APP_VERSION）
 RUNTIME_BASE_URL = "https://github.com/leopeng79/DeltosInput/releases/download/v%s/%s"
 
-#: 模型目录名与上游仓库
-MODEL_NAME = "whisper-base"
-MODEL_REPO = "csukuangfj/sherpa-onnx-whisper-base"
-#: 模型文件清单：(文件名, 字节数, SHA256)
+#: 识别模型目录名与上游仓库（Whisper small 多语言 int8 量化，比 base 明显更准）
+MODEL_NAME = "whisper-small"
+MODEL_REPO = "csukuangfj/sherpa-onnx-whisper-small"
+#: 识别模型文件清单：(文件名, 字节数, SHA256)
 MODEL_FILES: Tuple[Tuple[str, int, str], ...] = (
-    ("base-encoder.int8.onnx", 29120534, "0b8fb1304b6109976038efff5ace81720e00386f3ff6b54ee8c75291ca0a1e11"),
-    ("base-decoder.int8.onnx", 130672026, "9759d217388a01b3a4c7c15533201067b48ae819c4daafc8624e64b9409dc02d"),
-    ("base-tokens.txt", 816730, "b34b360dbb493e781e479794586d661700670d65564001f23024971d1f2fa126"),
+    ("small-encoder.int8.onnx", 112442483, "4cbe7b22fa9026b843b60a68640c747de05bafb1a11b57edc0e66c232d9f33a9"),
+    ("small-decoder.int8.onnx", 262226114, "acad50b5c782696e91b55914cc5ab4f756f1532f76e22aa6fc615f39fb69a8ee"),
+    ("small-tokens.txt", 816730, "b34b360dbb493e781e479794586d661700670d65564001f23024971d1f2fa126"),
 )
-#: 模型总大小（字节）
+#: 识别模型总大小（字节）
 MODEL_SIZE = sum(size for _name, size, _sha in MODEL_FILES)
-#: 首次下载总大小（字节）：运行时 + 模型
-TOTAL_DOWNLOAD_SIZE = RUNTIME_SIZE + MODEL_SIZE
-#: 模型镜像模板（{name} 为文件名）
+
+#: 离线朗读模型（Kokoro v1.0，中英文多声线）：目录名、上游压缩包与校验值
+TTS_MODEL_NAME = "kokoro-multi-lang-v1_0"
+TTS_ARCHIVE_NAME = "kokoro-multi-lang-v1_0.tar.bz2"
+TTS_ARCHIVE_URL = (
+    "https://github.com/k2-fsa/sherpa-onnx/releases/download/tts-models/"
+    "kokoro-multi-lang-v1_0.tar.bz2"
+)
+TTS_ARCHIVE_SIZE = 349894751
+TTS_ARCHIVE_SHA256 = "554078e536e7f426be00f3bda601307dbc26b3baa3607af962abe61fe167c25c"
+#: 朗读模型就绪判定：关键文件 (文件名, 字节数)
+TTS_REQUIRED_FILES: Tuple[Tuple[str, int], ...] = (
+    ("model.onnx", 325560556),
+    ("voices.bin", 28200960),
+    ("tokens.txt", 687),
+    ("lexicon-us-en.txt", 5956885),
+    ("lexicon-zh.txt", 2367843),
+    ("phone-zh.fst", 88630),
+    ("date-zh.fst", 59154),
+    ("number-zh.fst", 64482),
+)
+#: 朗读模型必需的数据子目录
+TTS_REQUIRED_DIRS: Tuple[str, ...] = ("dict", "espeak-ng-data")
+#: 朗读文本规整规则文件（kaldifst 不支持含中文的路径，加载时复制到 ASCII 临时目录）
+TTS_RULE_FILES: Tuple[str, ...] = ("phone-zh.fst", "date-zh.fst", "number-zh.fst")
+#: Kokoro 声线 ID：女声 / 男声 × 英文 / 中文（官方 v1.0 声线表）
+TTS_VOICES: Dict[str, Dict[str, int]] = {
+    "female": {"en": 3, "zh": 47},   # af_heart / zf_xiaoxiao
+    "male": {"en": 16, "zh": 50},    # am_michael / zm_yunxi
+}
+#: 单次合成的最大字符数（超长文本按句子切分后依次合成）
+TTS_MAX_CHARS = 600
+#: 相邻句子之间的静音时长（秒）
+TTS_GAP_SECONDS = 0.15
+
+#: 首次下载总大小（字节）：运行时 + 识别模型 + 朗读模型压缩包
+TOTAL_DOWNLOAD_SIZE = RUNTIME_SIZE + MODEL_SIZE + TTS_ARCHIVE_SIZE
+#: 识别模型镜像模板（{name} 为文件名）
 HF_MIRROR_URL = "https://hf-mirror.com/%s/resolve/main/{name}" % MODEL_REPO
 HF_OFFICIAL_URL = "https://huggingface.co/%s/resolve/main/{name}" % MODEL_REPO
 
@@ -168,6 +211,46 @@ def model_ready(root: Optional[str] = None) -> bool:
     return True
 
 
+def tts_model_dir(root: Optional[str] = None) -> str:
+    """离线朗读模型（Kokoro）目录。"""
+    return os.path.join(root or models_root(), TTS_MODEL_NAME)
+
+
+def tts_ready(root: Optional[str] = None) -> bool:
+    """朗读模型是否已就绪（关键文件大小正确且数据目录存在）。"""
+    directory = tts_model_dir(root or models_root())
+    for name, size in TTS_REQUIRED_FILES:
+        try:
+            if os.path.getsize(os.path.join(directory, name)) != size:
+                return False
+        except OSError:
+            return False
+    for sub in TTS_REQUIRED_DIRS:
+        if not os.path.isdir(os.path.join(directory, sub)):
+            return False
+    return True
+
+
+def tts_status(settings: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+    """返回朗读模型的当前状态（不访问网络）。
+
+    Args:
+        settings: ``speech.local`` 配置段。
+
+    Returns:
+        含 ``ready`` / ``model_dir`` / ``model`` / ``download_size`` / ``total_size`` 的字典。
+    """
+    root = models_root(settings)
+    ready = tts_ready(root)
+    return {
+        "ready": ready,
+        "model_dir": tts_model_dir(root),
+        "model": TTS_MODEL_NAME,
+        "download_size": 0 if ready else TTS_ARCHIVE_SIZE,
+        "total_size": TTS_ARCHIVE_SIZE,
+    }
+
+
 def status(settings: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
     """返回本地语音资产的当前状态（不访问网络）。
 
@@ -177,11 +260,13 @@ def status(settings: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
     Returns:
         含以下键的字典：``models_root`` / ``runtime_dir`` / ``model_dir`` /
         ``runtime_ready`` / ``model_ready`` / ``ready`` / ``missing`` /
-        ``download_size`` / ``total_size`` / ``version`` / ``model``。
+        ``download_size`` / ``total_size`` / ``version`` / ``model`` /
+        ``tts_ready`` / ``tts_model_dir`` / ``tts_download_size``。
     """
     root = models_root(settings)
     rt_ok = runtime_ready(root)
     md_ok = model_ready(root)
+    tts_ok = tts_ready(root)
     missing: List[str] = []
     pending = 0
     if not rt_ok:
@@ -209,6 +294,9 @@ def status(settings: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
         "total_size": TOTAL_DOWNLOAD_SIZE,
         "version": SHERPA_VERSION,
         "model": MODEL_NAME,
+        "tts_ready": tts_ok,
+        "tts_model_dir": tts_model_dir(root),
+        "tts_download_size": 0 if tts_ok else TTS_ARCHIVE_SIZE,
     }
 
 
@@ -229,17 +317,21 @@ def format_size(num_bytes: float) -> str:
 # ---------------------------------------------------------------------------
 _LOAD_LOCK = threading.Lock()
 _RECOGNIZER_LOCK = threading.Lock()
+_TTS_LOCK = threading.Lock()
 _LOADED_MODULES: Dict[str, Any] = {}
 _DLL_HANDLES: List[Any] = []
 _RECOGNIZERS: Dict[Tuple[str, int], Any] = {}
+_TTS_ENGINES: Dict[Tuple[str, int], Any] = {}
 
 
 def clear_cache() -> None:
-    """清空已加载的运行时与识别器缓存（重新安装模型 / 测试用）。"""
+    """清空已加载的运行时、识别器与朗读引擎缓存（重新安装模型 / 测试用）。"""
     with _LOAD_LOCK:
         _LOADED_MODULES.clear()
     with _RECOGNIZER_LOCK:
         _RECOGNIZERS.clear()
+    with _TTS_LOCK:
+        _TTS_ENGINES.clear()
 
 
 def load_sherpa(root: Optional[str] = None) -> Any:
@@ -279,6 +371,21 @@ def load_sherpa(root: Optional[str] = None) -> Any:
         return module
 
 
+def _model_paths(directory: str) -> Tuple[str, str, str]:
+    """按文件后缀从当前模型清单推导 ``(encoder, decoder, tokens)`` 绝对路径。"""
+    encoder = decoder = tokens = ""
+    for name, _size, _sha in MODEL_FILES:
+        path = os.path.join(directory, name)
+        lowered = name.lower()
+        if lowered.endswith("encoder.onnx") or "encoder" in lowered:
+            encoder = path
+        elif lowered.endswith("decoder.onnx") or "decoder" in lowered:
+            decoder = path
+        elif lowered.endswith(".txt"):
+            tokens = path
+    return encoder, decoder, tokens
+
+
 def _get_recognizer(base: str, threads: int) -> Any:
     """获取（并缓存）Whisper 识别器；使用 language="" 自动检测，按流限制语言。"""
     key = (os.path.normcase(os.path.abspath(base)), int(threads))
@@ -290,11 +397,14 @@ def _get_recognizer(base: str, threads: int) -> Any:
             raise LocalSpeechError(i18n.t("voice.local.err_not_ready"))
         sherpa = load_sherpa(base)
         md = model_dir(base)
+        encoder, decoder, tokens = _model_paths(md)
+        if not (encoder and decoder and tokens):
+            raise LocalSpeechError(i18n.t("voice.local.err_not_ready"))
         try:
             recognizer = sherpa.OfflineRecognizer.from_whisper(
-                encoder=os.path.join(md, "base-encoder.int8.onnx"),
-                decoder=os.path.join(md, "base-decoder.int8.onnx"),
-                tokens=os.path.join(md, "base-tokens.txt"),
+                encoder=encoder,
+                decoder=decoder,
+                tokens=tokens,
                 language="",
                 task="transcribe",
                 num_threads=int(threads),
@@ -413,6 +523,186 @@ def transcribe(wav: bytes, language: str = "", settings: Optional[Dict[str, Any]
 
 
 # ---------------------------------------------------------------------------
+# 离线朗读（Kokoro TTS）
+# ---------------------------------------------------------------------------
+_CJK_RE = re.compile(r"[\u3400-\u9fff]")
+#: 句子切分（保留标点，用于超长文本分段合成）
+_SENTENCE_RE = re.compile(r"[^。！？!?；;\n]+[。！？!?；;\n]*|[。！？!?；;\n]+")
+
+
+def _tts_lang(lang: str, text: str) -> str:
+    """把应用语言代码归一化为 Kokoro 支持的 ``zh`` / ``en``（无法判断时按文本检测）。"""
+    code = str(lang or "").strip().lower()
+    if code.startswith("zh"):
+        return "zh"
+    if code.startswith("en"):
+        return "en"
+    if code and code not in ("auto", "unknown"):
+        raise LocalSpeechError(i18n.t("voice.tts.err_lang"))
+    return "zh" if _CJK_RE.search(text) else "en"
+
+
+def _split_tts_text(text: str, limit: int = 120) -> List[str]:
+    """把文本切成适合单次合成的句子片段（每段不超过 ``limit`` 字符）。
+
+    换行保留为分段边界，行内连续空白折叠为一个空格。
+    """
+    raw = str(text or "")
+    cleaned = "\n".join(" ".join(line.split()) for line in raw.splitlines() if line.strip())
+    if not cleaned:
+        return []
+    pieces: List[str] = []
+    for match in _SENTENCE_RE.finditer(cleaned):
+        piece = match.group(0).strip()
+        while len(piece) > limit:
+            pieces.append(piece[:limit])
+            piece = piece[limit:].strip()
+        if piece:
+            pieces.append(piece)
+    return pieces or [cleaned[:limit]]
+
+
+def _rule_fsts_for(md: str) -> Tuple[str, Optional[str]]:
+    """为 kaldifst 准备 ASCII 路径的规则文件。
+
+    kaldifst 在 Windows 上无法打开含非 ASCII（例如中文）路径的 fst 文件，因此把
+    ``phone-zh.fst`` 等复制到系统临时目录（路径为 ASCII 时）再传入。
+
+    Returns:
+        ``(rule_fsts 参数, 需临时切换到的目录)``：临时目录为 None 表示无需切换。
+    """
+    temp_dir = os.path.join(tempfile.gettempdir(), "deltos-tts-rules")
+    if temp_dir.isascii():
+        try:
+            os.makedirs(temp_dir, exist_ok=True)
+            parts: List[str] = []
+            for name in TTS_RULE_FILES:
+                src = os.path.join(md, name)
+                dst = os.path.join(temp_dir, name)
+                if not (os.path.isfile(dst) and os.path.getsize(dst) == os.path.getsize(src)):
+                    shutil.copyfile(src, dst)
+                parts.append(dst)
+            return ",".join(parts), None
+        except OSError:
+            pass
+    # 临时目录也含非 ASCII 字符时退回相对路径（调用方在加载期间临时切换工作目录）
+    return ",".join(TTS_RULE_FILES), md
+
+
+def _get_tts(base: str, threads: int) -> Any:
+    """获取（并缓存）Kokoro 朗读引擎。"""
+    key = (os.path.normcase(os.path.abspath(base)), int(threads))
+    with _TTS_LOCK:
+        cached = _TTS_ENGINES.get(key)
+        if cached is not None:
+            return cached
+        if not tts_ready(base):
+            raise LocalSpeechError(i18n.t("voice.tts.err_not_ready"))
+        sherpa = load_sherpa(base)
+        md = tts_model_dir(base)
+        rule_fsts, switch_dir = _rule_fsts_for(md)
+        previous_cwd = os.getcwd()
+        try:
+            if switch_dir:
+                os.chdir(switch_dir)
+            cfg = sherpa.OfflineTtsConfig(
+                model=sherpa.OfflineTtsModelConfig(
+                    kokoro=sherpa.OfflineTtsKokoroModelConfig(
+                        model=os.path.join(md, "model.onnx"),
+                        voices=os.path.join(md, "voices.bin"),
+                        tokens=os.path.join(md, "tokens.txt"),
+                        lexicon=",".join(
+                            os.path.join(md, name)
+                            for name in ("lexicon-us-en.txt", "lexicon-zh.txt")
+                        ),
+                        data_dir=os.path.join(md, "espeak-ng-data"),
+                        dict_dir=os.path.join(md, "dict"),
+                    ),
+                    num_threads=int(threads),
+                    provider="cpu",
+                    debug=False,
+                ),
+                rule_fsts=rule_fsts,
+                max_num_sentences=1,
+            )
+            engine = sherpa.OfflineTts(cfg)
+        except Exception as exc:  # noqa: BLE001
+            raise LocalSpeechError(i18n.t("voice.tts.err_failed", error=exc)) from exc
+        finally:
+            if switch_dir:
+                try:
+                    os.chdir(previous_cwd)
+                except OSError:
+                    pass
+        _TTS_ENGINES[key] = engine
+        return engine
+
+
+def _samples_to_wav(samples: List[float], sample_rate: int) -> bytes:
+    """把 [-1, 1] 浮点采样编码为 16-bit 单声道 WAV 字节。"""
+    pcm = array("h", (max(-32767, min(32767, int(value * 32767.0))) for value in samples))
+    if sys.byteorder == "big":
+        pcm.byteswap()
+    buffer = io.BytesIO()
+    with wave.open(buffer, "wb") as writer:
+        writer.setnchannels(1)
+        writer.setsampwidth(2)
+        writer.setframerate(int(sample_rate))
+        writer.writeframes(pcm.tobytes())
+    return buffer.getvalue()
+
+
+def synthesize(
+    text: str,
+    lang: str = "",
+    voice: str = "female",
+    settings: Optional[Dict[str, Any]] = None,
+) -> bytes:
+    """用本地 Kokoro 模型合成朗读语音（离线，支持中文 / 英文与女声 / 男声）。
+
+    Args:
+        text: 要朗读的文本。
+        lang: 语言代码（``zh-CN`` / ``zh`` / ``en``；空串自动按文本判断）。
+        voice: ``female``（女声）或 ``male``（男声）。
+        settings: ``speech.local`` 配置段（读取 ``models_dir`` / ``threads``）。
+
+    Returns:
+        16-bit 单声道 WAV 文件字节。
+
+    Raises:
+        LocalSpeechError: 文本为空、语言不支持、朗读模型未安装或合成失败。
+    """
+    cleaned = " ".join(str(text or "").split())
+    if not cleaned:
+        raise LocalSpeechError(i18n.t("voice.tts.err_empty"))
+    if len(cleaned) > TTS_MAX_CHARS:
+        cleaned = cleaned[:TTS_MAX_CHARS]
+    resolved_lang = _tts_lang(lang, cleaned)
+    gender = "male" if str(voice or "").strip().lower() == "male" else "female"
+    sid = int(TTS_VOICES[gender][resolved_lang])
+    source = settings if isinstance(settings, dict) else {}
+    base = models_root(source)
+    if not (runtime_ready(base) and tts_ready(base)):
+        raise LocalSpeechError(i18n.t("voice.tts.err_not_ready"))
+    engine = _get_tts(base, resolve_threads(source))
+    samples: List[float] = []
+    gap = [0.0] * int(TTS_GAP_SECONDS * int(getattr(engine, "sample_rate", 24000)))
+    try:
+        for index, piece in enumerate(_split_tts_text(cleaned)):
+            audio = engine.generate(piece, sid=sid, speed=1.0)
+            if index:
+                samples.extend(gap)
+            samples.extend(float(value) for value in audio.samples)
+    except LocalSpeechError:
+        raise
+    except Exception as exc:  # noqa: BLE001
+        raise LocalSpeechError(i18n.t("voice.tts.err_failed", error=exc)) from exc
+    if not samples:
+        raise LocalSpeechError(i18n.t("voice.tts.err_failed", error="empty audio"))
+    return _samples_to_wav(samples, int(getattr(engine, "sample_rate", 24000)))
+
+
+# ---------------------------------------------------------------------------
 # 下载与安装（断点续传 / SHA256 校验 / 镜像前缀）
 # ---------------------------------------------------------------------------
 ProgressFn = Callable[[Dict[str, Any]], None]
@@ -423,9 +713,9 @@ def _app_version() -> str:
     try:
         import engines  # noqa: PLC0415 - 延迟导入避免循环依赖
 
-        return str(getattr(engines, "APP_VERSION", "0.6.0") or "0.6.0")
+        return str(getattr(engines, "APP_VERSION", "0.7.0") or "0.7.0")
     except Exception:  # noqa: BLE001
-        return "0.6.0"
+        return "0.7.0"
 
 
 def _mirror_prefix(settings: Optional[Dict[str, Any]] = None) -> str:
@@ -468,6 +758,16 @@ def model_urls(name: str, settings: Optional[Dict[str, Any]] = None) -> List[str
     return result
 
 
+def tts_urls(settings: Optional[Dict[str, Any]] = None) -> List[str]:
+    """返回朗读模型压缩包的候选下载地址（镜像前缀优先，其次 GitHub 直连）。"""
+    prefix = _mirror_prefix(settings)
+    urls: List[str] = []
+    if prefix:
+        urls.append(prefix.rstrip("/") + "/" + TTS_ARCHIVE_URL)
+    urls.append(TTS_ARCHIVE_URL)
+    return urls
+
+
 def _sha256_file(path: str) -> str:
     """计算文件 SHA256（分块读取）。"""
     digest = hashlib.sha256()
@@ -482,7 +782,7 @@ class _MirrorFailed(Exception):
 
 
 class SpeechAssetsInstaller:
-    """下载并安装本地语音运行时与 Whisper base 模型。
+    """下载并安装本地语音运行时、Whisper small 识别模型与 Kokoro 朗读模型。
 
     支持：断点续传（``.part`` 文件 + HTTP Range）、逐文件 SHA256 校验、多镜像回退、
     取消、进度回调。线程安全：``run()`` 在后台线程调用，``cancel()`` 可在任意线程调用。
@@ -493,6 +793,8 @@ class SpeechAssetsInstaller:
             ``overall_done`` / ``overall_total`` / ``speed``）。
         runtime_urls: 覆盖运行时下载地址（测试用）。
         model_urls: 覆盖模型下载地址（测试用），``{name}`` 会被替换为文件名。
+        include_tts: 是否同时安装离线朗读模型（界面「一键下载」传 True）。
+        tts_urls: 覆盖朗读模型压缩包下载地址（测试用）。
     """
 
     def __init__(
@@ -501,12 +803,16 @@ class SpeechAssetsInstaller:
         progress: Optional[ProgressFn] = None,
         runtime_urls: Optional[List[str]] = None,
         model_urls: Optional[List[str]] = None,
+        include_tts: bool = False,
+        tts_urls: Optional[List[str]] = None,
     ) -> None:
         self._settings = dict(settings or {})
         self._progress = progress
         self._cancel_event = threading.Event()
         self._custom_runtime_urls = list(runtime_urls) if runtime_urls else None
         self._custom_model_urls = list(model_urls) if model_urls else None
+        self._custom_tts_urls = list(tts_urls) if tts_urls else None
+        self._include_tts = bool(include_tts)
         self._session = requests.Session()
         self._session.trust_env = False  # 镜像直连，避免系统代理干扰
         self.root = models_root(self._settings)
@@ -528,7 +834,7 @@ class SpeechAssetsInstaller:
         return self._cancel_event.is_set()
 
     def run(self) -> Dict[str, Any]:
-        """执行安装：缺运行时则下载解压，缺模型则逐个下载校验。
+        """执行安装：缺运行时则下载解压，缺识别模型则逐个下载校验，缺朗读模型则下载解压。
 
         Returns:
             :func:`status` 的结果（``ready`` 应为 True）。
@@ -547,13 +853,20 @@ class SpeechAssetsInstaller:
                 have = 0
             if have != size:
                 pending_models.append((name, size, sha))
-        self._overall_total = (RUNTIME_SIZE if rt_needed else 0) + sum(s for _n, s, _s in pending_models)
+        tts_needed = self._include_tts and not tts_ready(self.root)
+        self._overall_total = (
+            (RUNTIME_SIZE if rt_needed else 0)
+            + sum(s for _n, s, _s in pending_models)
+            + (TTS_ARCHIVE_SIZE if tts_needed else 0)
+        )
         self._overall_done = 0
         self._speed_mark_time = time.monotonic()
         self._speed_mark_bytes = 0
         if rt_needed:
             self._ensure_runtime()
         self._ensure_model(pending_models)
+        if tts_needed:
+            self._ensure_tts()
         self._emit("done", "", force=True)
         return status(self._settings)
 
@@ -736,7 +1049,7 @@ class SpeechAssetsInstaller:
         clear_cache()
 
     def _ensure_model(self, pending: List[Tuple[str, int, str]]) -> None:
-        """逐个下载缺失的模型文件。"""
+        """逐个下载缺失的识别模型文件。"""
         directory = model_dir(self.root)
         os.makedirs(directory, exist_ok=True)
         for name, size, sha in pending:
@@ -749,16 +1062,65 @@ class SpeechAssetsInstaller:
         if pending:
             clear_cache()
 
+    def _ensure_tts(self) -> None:
+        """下载并解压朗读模型压缩包（tar.bz2）到 ``<root>/kokoro-multi-lang-v1_0``。"""
+        if tts_ready(self.root):
+            return
+        urls = self._custom_tts_urls or tts_urls(self._settings)
+        archive = os.path.join(self.root, TTS_ARCHIVE_NAME)
+        self._download(urls, archive, TTS_ARCHIVE_SIZE, TTS_ARCHIVE_SHA256, "tts", TTS_ARCHIVE_NAME)
+        self._emit("extract", TTS_ARCHIVE_NAME, force=True)
+        target = tts_model_dir(self.root)
+        tmp_dir = target + ".tmp"
+        shutil.rmtree(tmp_dir, ignore_errors=True)
+        try:
+            try:
+                os.makedirs(tmp_dir, exist_ok=True)
+                base_abs = os.path.abspath(tmp_dir)
+                with tarfile.open(archive, "r:bz2") as tf:
+                    for member in tf.getmembers():
+                        member_path = os.path.abspath(os.path.join(tmp_dir, member.name))
+                        if member_path != base_abs and not member_path.startswith(base_abs + os.sep):
+                            raise DownloadError(i18n.t("voice.local.err_layout"))
+                        if member.issym() or member.islnk():
+                            raise DownloadError(i18n.t("voice.local.err_layout"))
+                    try:
+                        tf.extractall(tmp_dir, filter="data")
+                    except TypeError:  # Python < 3.12 没有 filter 参数
+                        tf.extractall(tmp_dir)
+            except (tarfile.TarError, EOFError, OSError) as exc:
+                raise DownloadError(i18n.t("voice.local.err_layout")) from exc
+            inner = os.path.join(tmp_dir, TTS_MODEL_NAME)
+            if not os.path.isdir(inner):
+                raise DownloadError(i18n.t("voice.local.err_layout"))
+            shutil.rmtree(target, ignore_errors=True)
+            os.replace(inner, target)
+            shutil.rmtree(tmp_dir, ignore_errors=True)
+        except BaseException:
+            shutil.rmtree(tmp_dir, ignore_errors=True)
+            raise
+        finally:
+            try:
+                os.remove(archive)
+            except OSError:
+                pass
+        clear_cache()
 
-def remove_local_assets(settings: Optional[Dict[str, Any]] = None, runtime: bool = False) -> None:
-    """删除已下载的本地语音模型（可选同时删除运行时）。
+
+def remove_local_assets(
+    settings: Optional[Dict[str, Any]] = None, runtime: bool = False, tts: bool = True
+) -> None:
+    """删除已下载的本地语音模型（可选同时删除运行时 / 朗读模型）。
 
     Args:
         settings: ``speech.local`` 配置段。
         runtime: 是否同时删除运行时目录。
+        tts: 是否同时删除离线朗读模型（默认删除）。
     """
     root = models_root(settings)
     shutil.rmtree(model_dir(root), ignore_errors=True)
+    if tts:
+        shutil.rmtree(tts_model_dir(root), ignore_errors=True)
     if runtime:
         shutil.rmtree(runtime_dir(root), ignore_errors=True)
     clear_cache()

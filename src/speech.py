@@ -1,14 +1,16 @@
-"""语音输入模块：麦克风录音 + 语音识别（纯 Python，不依赖 Qt）。
+"""语音模块：麦克风录音 + 语音识别 + 翻译朗读（纯 Python，不依赖 Qt）。
 
 - 录音：Windows winmm ``waveIn``（ctypes）以 16 kHz / 16-bit / 单声道 PCM 录制，
   结束后封装为内存 WAV 字节（绿色免安装，不引入额外依赖）。
 - 识别：两种后端——
-  1. 本地离线：``local_speech`` 内置 sherpa-onnx 运行时 + Whisper base 多语言量化模型
+  1. 本地离线：``local_speech`` 内置 sherpa-onnx 运行时 + Whisper small 多语言量化模型
      （``speech.local``；模型由首次使用下载器获取或离线包内置，免网络、免 API Key）；
   2. 云端 / 自建：OpenAI 兼容的 ``/audio/transcriptions`` 接口（multipart 上传 WAV），
      支持 ``config.json`` 的 ``speech.openai``（OpenAI / Groq / SiliconFlow / 本地
      whisper 服务等）与 ``speech.custom_engines``（自定义第三方语音引擎：
      ``type = openai`` 或 ``generic`` 通用 HTTP 接口）。
+- 朗读：本地离线 Kokoro 语音合成（``local_speech.synthesize``）+ Windows ``PlaySoundW``
+  播放（``synthesize_speech`` / ``play_wav``），供即时翻译弹窗的小喇叭按钮使用。
 - 每个语音引擎可配置 ``max_seconds``（最长录音秒数）与 ``language``（识别语言提示，
   空 = 自动），即「输入语音的时间长短由引擎决定」：录音达到引擎上限会自动结束并识别。
 """
@@ -27,6 +29,7 @@ from typing import Any, Dict, List, Optional, Tuple
 
 import requests
 
+import engines
 import i18n
 import local_speech
 
@@ -130,6 +133,26 @@ def _is_local_url(url: str) -> bool:
     return "://127.0.0.1" in lowered or "://localhost" in lowered or "://[::1]" in lowered
 
 
+def _transcriptions_url(base_url: str) -> str:
+    """把 OpenAI 兼容接口地址补全为 ``.../audio/transcriptions``（已带则原样返回）。"""
+    base = str(base_url or "").rstrip("/")
+    if base.endswith("/audio/transcriptions"):
+        return base
+    return base + "/audio/transcriptions"
+
+
+def _openai_audio_request(
+    headers: Dict[str, str], api_key: str, model: str, language: str
+) -> Dict[str, str]:
+    """构造 OpenAI 兼容转写请求的鉴权头与表单字段（就地补 Authorization 头）。"""
+    if api_key and "Authorization" not in headers:
+        headers["Authorization"] = "Bearer " + api_key
+    data: Dict[str, str] = {"model": model, "response_format": "json"}
+    if language:
+        data["language"] = language
+    return data
+
+
 class BaseSpeechEngine:
     """语音识别引擎基类。"""
 
@@ -197,22 +220,15 @@ class OpenAISpeechEngine(BaseSpeechEngine):
 
     def endpoint(self) -> str:
         """返回语音转写接口地址。"""
-        base = self.base_url.rstrip("/")
-        if base.endswith("/audio/transcriptions"):
-            return base
-        return base + "/audio/transcriptions"
+        return _transcriptions_url(self.base_url)
 
     def transcribe(self, wav: bytes, language: str = "") -> str:
         """上传 WAV 到 ``/audio/transcriptions`` 并返回识别文本。"""
         if not self.available():
             raise SpeechError(i18n.t("voice.err.unavailable"))
         headers: Dict[str, str] = {}
-        if self.api_key:
-            headers["Authorization"] = "Bearer " + self.api_key
-        data: Dict[str, str] = {"model": self.model, "response_format": "json"}
         lang = (language or self.language or "").strip()
-        if lang:
-            data["language"] = lang
+        data = _openai_audio_request(headers, self.api_key, self.model, lang)
         return _post_audio(self.endpoint(), headers, data, wav, DEFAULT_FILE_FIELD, self.timeout)
 
 
@@ -329,27 +345,19 @@ class CustomSpeechEngine(BaseSpeechEngine):
         """返回实际请求地址（openai 类型自动补 ``/audio/transcriptions``）。"""
         if self.type != "openai":
             return self.url
-        base = self.url.rstrip("/")
-        if base.endswith("/audio/transcriptions"):
-            return base
-        return base + "/audio/transcriptions"
+        return _transcriptions_url(self.url)
 
     def transcribe(self, wav: bytes, language: str = "") -> str:
         """按引擎类型上传 WAV 并解析识别文本。"""
         if not self.available():
             raise SpeechError(i18n.t("voice.err.unavailable"))
         headers = dict(self.headers)
-        data: Dict[str, str] = {}
         if self.type == "openai":
-            if self.api_key and "Authorization" not in headers:
-                headers["Authorization"] = "Bearer " + self.api_key
-            data["model"] = self.model
-            data["response_format"] = "json"
             lang = (language or self.language or "").strip()
-            if lang:
-                data["language"] = lang
+            data = _openai_audio_request(headers, self.api_key, self.model, lang)
             return _post_audio(self.endpoint(), headers, data, wav, DEFAULT_FILE_FIELD, self.timeout)
         # generic：按配置的表单字段与响应路径
+        data: Dict[str, str] = {}
         for key, value in self.fields.items():
             data[key] = value.replace("{language}", (language or self.language or "").strip())
         return _post_audio(
@@ -379,26 +387,6 @@ def _clamp_timeout(value: Any) -> float:
     except (TypeError, ValueError):
         timeout = DEFAULT_TIMEOUT
     return max(5.0, min(600.0, timeout))
-
-
-def _pick_path(data: Any, path: str) -> Any:
-    """按点分路径取响应字段（例如 ``text`` / ``data.text``）；取不到返回 None。"""
-    current = data
-    for part in str(path or "").split("."):
-        if not part:
-            continue
-        if isinstance(current, dict):
-            current = current.get(part)
-        elif isinstance(current, list):
-            try:
-                current = current[int(part)]
-            except (ValueError, IndexError):
-                return None
-        else:
-            return None
-        if current is None:
-            return None
-    return current
 
 
 def _post_audio(
@@ -446,7 +434,7 @@ def _post_audio(
         # 部分自建服务直接返回纯文本
         text = (response.text or "").strip()
     else:
-        value = _pick_path(payload, response_path)
+        value = engines.pick_path(payload, response_path)
         if value is None and isinstance(payload, dict):
             value = payload.get("text")
         text = str(value or "").strip()
@@ -667,6 +655,8 @@ def _winmm() -> Any:
     lib.waveInGetNumDevs.restype = wintypes.UINT
     lib.waveInGetDevCapsW.argtypes = [wintypes.UINT, ctypes.c_void_p, wintypes.UINT]
     lib.waveInGetDevCapsW.restype = wintypes.UINT
+    lib.PlaySoundW.argtypes = [ctypes.c_void_p, ctypes.c_void_p, wintypes.UINT]
+    lib.PlaySoundW.restype = wintypes.BOOL
     _WINMM = lib
     return lib
 
@@ -896,3 +886,83 @@ class AudioRecorder:
         """结束录音并丢弃数据。"""
         with self._lock:
             self._finish_locked(False)
+
+
+# ---------------------------------------------------------------------------
+# 翻译朗读（本地离线合成 + winmm 播放）
+# ---------------------------------------------------------------------------
+#: PlaySoundW 标志：异步播放 + 内存 WAV + 找不到设备时不回退默认声音
+_SND_ASYNC = 0x0001
+_SND_NODEFAULT = 0x0002
+_SND_MEMORY = 0x0004
+#: 当前正在播放的 WAV 缓冲区（异步播放期间必须保持引用，避免被回收）
+_PLAY_BUFFER: Any = None
+_PLAY_LOCK = threading.Lock()
+
+
+def synthesize_speech(
+    text: str,
+    lang: str = "",
+    voice: str = "female",
+    settings: Optional[Dict[str, Any]] = None,
+) -> bytes:
+    """离线合成朗读语音（本地 Kokoro 模型），返回 WAV 字节。
+
+    Args:
+        text: 要朗读的文本。
+        lang: 语言代码（``zh-CN`` / ``zh`` / ``en``；空串自动判断）。
+        voice: ``female``（女声）或 ``male``（男声）。
+        settings: ``speech`` 配置段（读取其中的 ``local`` 子段）。
+
+    Returns:
+        16-bit 单声道 WAV 文件字节。
+
+    Raises:
+        SpeechError: 文本为空、语言不支持、朗读模型未安装或合成失败。
+    """
+    source = settings if isinstance(settings, dict) else {}
+    local_cfg = source.get("local") if isinstance(source.get("local"), dict) else {}
+    try:
+        return local_speech.synthesize(text, lang, voice, local_cfg)
+    except local_speech.LocalSpeechError as exc:
+        raise SpeechError(str(exc)) from exc
+
+
+def stop_playback() -> None:
+    """停止当前正在播放的朗读语音。"""
+    global _PLAY_BUFFER
+    try:
+        _winmm().PlaySoundW(None, None, 0)
+    except Exception:  # noqa: BLE001 - 非 Windows / 无音频设备时忽略
+        pass
+    with _PLAY_LOCK:
+        _PLAY_BUFFER = None
+
+
+def play_wav(wav: bytes) -> None:
+    """异步播放一段 WAV 音频（会先停止上一段朗读）。
+
+    Args:
+        wav: 完整 WAV 文件字节。
+
+    Raises:
+        SpeechError: 非 Windows 平台或系统播放接口调用失败。
+    """
+    global _PLAY_BUFFER
+    if not wav:
+        return
+    try:
+        lib = _winmm()
+    except SpeechError as exc:
+        raise SpeechError(str(exc)) from exc
+    buffer = ctypes.create_string_buffer(wav, len(wav))
+    with _PLAY_LOCK:
+        lib.PlaySoundW(None, None, 0)
+        ok = lib.PlaySoundW(
+            ctypes.cast(buffer, ctypes.c_void_p),
+            None,
+            _SND_MEMORY | _SND_ASYNC | _SND_NODEFAULT,
+        )
+        if not ok:
+            raise SpeechError(i18n.t("voice.tts.err_failed", error="PlaySoundW failed"))
+        _PLAY_BUFFER = buffer

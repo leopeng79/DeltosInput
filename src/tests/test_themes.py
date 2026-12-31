@@ -81,7 +81,8 @@ def test_qss_built_and_cached():
         assert themes.float_qss(name) is qss  # lru_cache 命中
         popup = themes.popup_qss(name)
         assert "QFrame#popupCard" in popup
-        assert themes.palette(name)["border"] in popup
+        assert themes.palette(name)["menu_border"] in popup
+        assert themes.palette(name)["menu_bg"] in popup
         dialog = themes.dialog_qss(name)
         assert "QPushButton#primaryButton" in dialog
         assert themes.palette(name)["primary_bg"] in dialog
@@ -187,7 +188,8 @@ def test_controller_switches_theme_live_and_persists(qapp, gui_cfg, monkeypatch)
         qapp.processEvents()
         assert controller.float_window._theme == "system"
         assert "#1C1C1E" in controller.float_window.styleSheet()
-        assert "#1C1C1E" in controller.popup.styleSheet()
+        assert themes.palette("system")["menu_bg"] in controller.popup.styleSheet()
+        assert themes.palette("system")["menu_bg"] in controller.toast.styleSheet()
         assert "rgba(30, 30, 32, 0)" in controller._menu.styleSheet()
 
         # 非法风格回退 Apple

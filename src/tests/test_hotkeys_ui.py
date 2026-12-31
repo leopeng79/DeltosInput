@@ -153,7 +153,7 @@ def test_dialog_reset_defaults_and_save(qapp):
     assert dialog.values() == ("F9", "F8", "F10")
 
     # 录制一个新的划词热键并保存
-    edit = dialog._select_edit
+    edit = dialog._instant_edit
     edit.click()
     qapp.processEvents()
     QTest.keyClick(edit, Qt.Key.Key_F7)
@@ -258,7 +258,7 @@ def test_apply_hotkeys_success_updates_config_and_menu(qapp, gui_cfg, monkeypatc
         qapp.processEvents()
         assert ok and message == ""
         saved = json.loads(open(config.CONFIG_PATH, encoding="utf-8").read())
-        assert saved["float_hotkey"] == "Ctrl+Alt+F9" and saved["select_hotkey"] == "F8"
+        assert saved["float_hotkey"] == "Ctrl+Alt+F9" and saved["instant_hotkey"] == "F8"
         assert "Ctrl+Alt+F9" in controller._action_float.text()
         assert controller._display_keys() == ("Ctrl+Alt+F9", "F8", "F10")
 
@@ -293,7 +293,7 @@ def test_apply_hotkeys_rolls_back_when_occupied(qapp, gui_cfg, monkeypatch):
         assert not ok
         assert message == i18n.t("hotkey.err_occupied", key="F12")
         saved = json.loads(open(config.CONFIG_PATH, encoding="utf-8").read())
-        assert saved["float_hotkey"] == "F9" and saved["select_hotkey"] == "F8"
+        assert saved["float_hotkey"] == "F9" and saved["instant_hotkey"] == "F8"
         assert controller._display_keys() == ("F9", "F8", "F10")
     finally:
         controller.shutdown()
@@ -309,7 +309,7 @@ def test_menu_layout_groups_and_submenus(qapp, gui_cfg, monkeypatch):
         labels = [a.text() for a in top]
         assert labels == [
             "打开边写边译浮窗（F9）",
-            "划词翻译（F8）",
+            "即时翻译（F8）",
             "语音输入（F10）",
             "历史记录…",
             "⇄ 交换源语言/目标语言",

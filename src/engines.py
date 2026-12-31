@@ -15,6 +15,7 @@
 from __future__ import annotations
 
 import html
+import json
 import os
 import re
 import threading
@@ -134,6 +135,7 @@ def auto_direction_pair() -> Tuple[str, str]:
 ENGINE_LABELS: Dict[str, str] = {
     "auto": "自动（智能回退）",
     "caiyun": "彩云小译",
+    "hunyuan": "腾讯混元",
     "mymemory": "MyMemory",
     "google": "Google",
     "mozhi": "Mozhi（Yandex）",
@@ -169,7 +171,7 @@ CACHE_MAX_SIZE = 200
 RETRY_BACKOFF_SECONDS = 0.6
 
 #: 应用版本号（唯一来源：User-Agent、关于框、--version 均取自这里）
-APP_VERSION = "0.6.0"
+APP_VERSION = "0.7.0"
 
 USER_AGENT = (
     "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
@@ -849,6 +851,236 @@ class MozhiEngine(BaseEngine):
 
 
 # ---------------------------------------------------------------------------
+# 腾讯混元翻译（腾讯翻译君网页端匿名接口，SSE 流式返回；无需 API Key）
+# ---------------------------------------------------------------------------
+#: 混元匿名凭证缓存：{"user_id": ..., "token": ...}，首次请求时自动匿名登录
+_HUNYUAN_AUTH: Dict[str, str] = {"user_id": "", "token": ""}
+_HUNYUAN_AUTH_LOCK = threading.Lock()
+
+
+class HunyuanEngine(BaseEngine):
+    """腾讯混元翻译（腾讯翻译君网页版匿名接口，无需 API Key）。
+
+    流程：``POST /api/login/anon`` 匿名换取 ``userId`` + ``token``（按设备 UUID 缓存），
+    再 ``POST /api/v1/translate`` 以 SSE 流式返回译文增量。凭证过期（HTTP 401）时
+    自动重新登录并重试一次。该接口为网页端非官方接口，可能随时调整或限流，
+    失败时由自动回退切换到其他引擎。
+
+    语言代码映射：``zh-CN`` → ``zh``、``zh-TW`` → ``zh-TW``（其余与 ISO 639-1 一致）；
+    不支持孟加拉语（``bn``），由 :meth:`supports` 跳过。
+    """
+
+    key = "hunyuan"
+    label = "腾讯混元"
+    timeout = (3.5, 15.0)
+    chunk_limit = 2000
+    #: SSE 流式接口 + 匿名令牌：逐块顺序请求，避免并发触发限流
+    max_chunk_workers = 1
+    err_request = "腾讯混元请求失败"
+    err_parse = "腾讯混元响应无法解析"
+
+    LOGIN_URL = "https://translate.hunyuan.tencent.com/api/login/anon"
+    TRANSLATE_URL = "https://translate.hunyuan.tencent.com/api/v1/translate"
+    #: 应用语言代码 → 混元语言代码
+    _CODES: Dict[str, str] = {"zh-CN": "zh", "zh-TW": "zh-TW"}
+    #: 混元支持的应用语言代码（未列出的语言不参与自动回退）
+    SUPPORTED: frozenset = frozenset(
+        {
+            "zh-CN", "zh-TW", "en", "ja", "ko", "ms", "fil", "th", "id",
+            "vi", "fr", "de", "es", "pt", "ar", "hi", "tr",
+        }
+    )
+
+    def supports(self, src: str, tgt: str) -> bool:
+        """是否支持 ``src -> tgt``（混元不支持孟加拉语等少量语言）。"""
+        return src in self.SUPPORTED and tgt in self.SUPPORTED
+
+    # -- 匿名凭证 ---------------------------------------------------------
+    def _login(self) -> Dict[str, str]:
+        """匿名登录换取 ``userId`` / ``token``（失败抛 :class:`EngineError`）。"""
+        headers = {
+            "Content-Type": "application/json",
+            "x-source": "pc_plugin",
+        }
+        _status, data = _http_json(
+            "post",
+            self.LOGIN_URL,
+            self.timeout,
+            i18n.t("engine.hunyuan.err_request"),
+            i18n.t("engine.hunyuan.err_parse"),
+            headers=headers,
+            json={"deviceId": str(uuid.uuid4())},
+        )
+        if not isinstance(data, dict):
+            raise EngineError(i18n.t("engine.hunyuan.bad_response"))
+        user_id = str(data.get("userId") or data.get("user_id") or "").strip()
+        token = str(data.get("token") or "").strip()
+        if not user_id or not token:
+            raise EngineError(i18n.t("engine.hunyuan.login_failed"))
+        return {"user_id": user_id, "token": token}
+
+    def _auth(self, force_refresh: bool = False) -> Dict[str, str]:
+        """读取缓存的匿名凭证；没有或 ``force_refresh`` 时重新登录。"""
+        with _HUNYUAN_AUTH_LOCK:
+            if force_refresh or not _HUNYUAN_AUTH.get("token"):
+                _HUNYUAN_AUTH.update(self._login())
+            return dict(_HUNYUAN_AUTH)
+
+    # -- 翻译 -------------------------------------------------------------
+    def translate(self, text: str, src: str, tgt: str) -> str:
+        """翻译文本（超长文本分块顺序翻译）。
+
+        Args:
+            text: 原文。
+            src: 源语言。
+            tgt: 目标语言。
+
+        Returns:
+            译文。
+
+        Raises:
+            EngineError: 请求失败、凭证无效或响应结构异常。
+        """
+        cleaned = (text or "").strip()
+        if not cleaned:
+            return ""
+        resolved_src, resolved_tgt = _resolve_pair(src, tgt, cleaned)
+        return self._run_chunks(
+            chunk_text(cleaned, limit=self.chunk_limit),
+            lambda chunk: self._translate_chunk(chunk, resolved_src, resolved_tgt),
+        )
+
+    def _translate_chunk(self, text: str, src: str, tgt: str) -> str:
+        """翻译单个文本块；凭证失效（401）时重新登录重试一次。"""
+        payload = {
+            "source_text": text,
+            "source_language": self._CODES.get(src, src),
+            "target_language": self._CODES.get(tgt, tgt),
+            "scene": "web_selection",
+        }
+        for attempt in range(2):
+            auth = self._auth(force_refresh=attempt > 0)
+            headers = {
+                "Content-Type": "application/json",
+                "x-source": "pc_plugin",
+                "x-id": auth["user_id"],
+                "x-token": auth["token"],
+                "accept": "text/event-stream",
+            }
+            try:
+                response = _session().post(
+                    self.TRANSLATE_URL, headers=headers, json=payload, timeout=self.timeout
+                )
+            except requests.RequestException as exc:
+                raise EngineError(
+                    "%s: %s" % (i18n.t("engine.hunyuan.err_request"), _brief(exc))
+                ) from exc
+            status = int(getattr(response, "status_code", 0) or 0)
+            if status == 401 and attempt == 0:
+                continue  # 令牌过期：重新匿名登录后再试一次
+            if status < 200 or status >= 300:
+                detail = self._error_detail(response)
+                raise EngineError(
+                    "%s: HTTP %d%s"
+                    % (
+                        i18n.t("engine.hunyuan.err_request"),
+                        status,
+                        (" " + detail) if detail else "",
+                    )
+                )
+            translated = self._parse_response(response)
+            if not translated.strip():
+                raise EngineError(i18n.t("engine.hunyuan.empty"))
+            return translated
+        raise EngineError(i18n.t("engine.hunyuan.err_request"))
+
+    @staticmethod
+    def _response_text(response: Any) -> str:
+        """按 UTF-8 解码响应体（SSE 响应头常缺 charset，``response.text`` 会误判编码）。"""
+        content = getattr(response, "content", None)
+        if isinstance(content, (bytes, bytearray)) and content:
+            return bytes(content).decode("utf-8", errors="replace")
+        return getattr(response, "text", "") or ""
+
+    @staticmethod
+    def _error_detail(response: Any) -> str:
+        """从错误响应中提取一行简短描述（JSON 错误体或纯文本）。"""
+        raw = HunyuanEngine._response_text(response).strip()
+        try:
+            data = json.loads(raw) if raw else None
+        except ValueError:
+            return _brief(Exception(raw))
+        if isinstance(data, dict):
+            error = data.get("error")
+            if isinstance(error, dict):
+                return _brief(Exception(str(error.get("message") or error.get("code") or "")))
+            return _brief(Exception(str(data.get("message") or data.get("code") or "")))
+        return ""
+
+    @staticmethod
+    def _parse_response(response: Any) -> str:
+        """解析混元响应：SSE 增量拼接，或一次性 JSON（``translated_text`` / choices）。
+
+        Args:
+            response: requests 响应对象。
+
+        Returns:
+            拼接后的译文（可能为空串，由调用方判断）。
+
+        Raises:
+            EngineError: 响应无法解析。
+        """
+        raw = HunyuanEngine._response_text(response)
+        stripped = raw.lstrip()
+        if stripped.startswith("{"):
+            try:
+                data = json.loads(stripped)
+            except ValueError as exc:
+                raise EngineError(i18n.t("engine.hunyuan.err_parse")) from exc
+            return HunyuanEngine._extract_content(data)
+        pieces: List[str] = []
+        for line in raw.splitlines():
+            line = line.strip()
+            if not line.startswith("data:"):
+                continue
+            body = line[5:].strip()
+            if not body:
+                continue
+            if body == "[DONE]":
+                break
+            try:
+                event = json.loads(body)
+            except ValueError:
+                continue
+            if isinstance(event, dict):
+                piece = HunyuanEngine._extract_content(event)
+                if piece:
+                    pieces.append(piece)
+        if not pieces and "data:" in raw:
+            raise EngineError(i18n.t("engine.hunyuan.err_parse"))
+        return "".join(pieces)
+
+    @staticmethod
+    def _extract_content(data: Any) -> str:
+        """从单条 JSON 事件中取出文本增量。"""
+        if not isinstance(data, dict):
+            return ""
+        direct = data.get("translated_text")
+        if isinstance(direct, str) and direct:
+            return direct
+        pieces: List[str] = []
+        for choice in data.get("choices") or []:
+            if not isinstance(choice, dict):
+                continue
+            delta = choice.get("delta")
+            if isinstance(delta, dict) and isinstance(delta.get("content"), str):
+                pieces.append(delta["content"])
+            elif isinstance(choice.get("text"), str):
+                pieces.append(choice["text"])
+        return "".join(pieces)
+
+
+# ---------------------------------------------------------------------------
 # OpenAI 兼容接口（需在 config.json 配置）
 # ---------------------------------------------------------------------------
 _OPENAI_SETTINGS: Dict[str, str] = {"base_url": "", "api_key": "", "model": ""}
@@ -963,7 +1195,7 @@ class OpenAICompatEngine(BaseEngine):
 #: - generic：通用 HTTP JSON 接口（url / headers / body / response_path 模板）
 CUSTOM_ENGINE_TYPES = ("libretranslate", "deepl", "openai", "generic")
 #: 内置引擎 key（自定义引擎不得占用）
-BUILTIN_ENGINE_KEYS = ("caiyun", "mymemory", "google", "mozhi", "openai")
+BUILTIN_ENGINE_KEYS = ("caiyun", "hunyuan", "mymemory", "google", "mozhi", "openai")
 
 #: LibreTranslate 语言代码（应用代码 → LibreTranslate 代码；未列出的原样传递）
 _LIBRE_CODES: Dict[str, str] = {"zh-CN": "zh", "zh-TW": "zt", "fil": "tl"}
@@ -1146,7 +1378,7 @@ def _fill_template(value: Any, ctx: Dict[str, str]) -> Any:
     return value
 
 
-def _pick_path(data: Any, path: str) -> Any:
+def pick_path(data: Any, path: str) -> Any:
     """按点分路径取值（列表用数字下标），例如 ``translations.0.text``。"""
     current = data
     for part in [seg for seg in str(path or "").split(".") if seg]:
@@ -1344,7 +1576,7 @@ class CustomEngine(BaseEngine):
             method.lower(), url, self.timeout, err_request, err_parse, **kwargs
         )
         path = str(self.spec.get("response_path") or "").strip()
-        value = _pick_path(data, path) if path else None
+        value = pick_path(data, path) if path else None
         if value is None and isinstance(data, dict):
             value = data.get("translatedText") or data.get("translation")
         if value is None or not str(value).strip():
@@ -1393,6 +1625,7 @@ def configure_custom_engines(specs: Any) -> List[str]:
 # ---------------------------------------------------------------------------
 ENGINES: Dict[str, BaseEngine] = {
     "caiyun": CaiyunEngine(),
+    "hunyuan": HunyuanEngine(),
     "mymemory": MyMemoryEngine(),
     "google": GoogleEngine(),
     "mozhi": MozhiEngine(),
@@ -1400,8 +1633,9 @@ ENGINES: Dict[str, BaseEngine] = {
 }
 
 #: auto 模式下的尝试顺序（openai 排在最后，避免免费链路未测就产生费用）
+#: 混元（腾讯翻译君匿名接口）质量高、延迟约 0.8s，排在最前；失败会进入冷却并回退。
 #: Mozhi（Yandex 引擎）在 MyMemory 之前：无每日字符配额、小语种质量更稳；失败会进入冷却并回退。
-AUTO_ORDER: List[str] = ["caiyun", "mozhi", "mymemory", "google"]
+AUTO_ORDER: List[str] = ["hunyuan", "caiyun", "mozhi", "mymemory", "google"]
 
 #: 引擎失败后的冷却秒数：冷却期内自动回退把它排到健康引擎之后（避免每次都等它超时）
 ENGINE_COOLDOWN_SECONDS = 60.0

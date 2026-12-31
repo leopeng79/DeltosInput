@@ -1,6 +1,8 @@
 {
   "float_hotkey": "F9",
-  "select_hotkey": "F8",
+  "instant_hotkey": "F8",
+  "instant_enabled": false,
+  "instant_hover_ms": 450,
   "voice_hotkey": "F10",
   "source_lang": "zh-CN",
   "target_lang": "en",
@@ -33,7 +35,11 @@
       "max_seconds": 60,
       "timeout": 60
     },
-    "custom_engines": []
+    "custom_engines": [],
+    "tts": {
+      "enabled": true,
+      "voice": "female"
+    }
   },
   "window": {
     "width": 640,

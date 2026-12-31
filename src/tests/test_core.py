@@ -123,11 +123,11 @@ def test_default_hotkeys_are_parseable_and_have_combo_fallback():
     """默认热键必须可被 parse_hotkey 解析；回退链末端必须是组合键兜底。"""
     cfg = config.DEFAULT_CONFIG
     hotkey.parse_hotkey(cfg["float_hotkey"])
-    hotkey.parse_hotkey(cfg["select_hotkey"])
+    hotkey.parse_hotkey(cfg["instant_hotkey"])
 
     import main as main_module  # 延迟导入：main 会 import PySide6
 
-    for chain in (main_module.FLOAT_FALLBACK_HOTKEYS, main_module.SELECT_FALLBACK_HOTKEYS):
+    for chain in (main_module.FLOAT_FALLBACK_HOTKEYS, main_module.INSTANT_FALLBACK_HOTKEYS):
         assert chain, "回退链不能为空"
         for spec in chain:
             hotkey.parse_hotkey(spec)
@@ -739,7 +739,7 @@ def test_brand_constants():
 
 
 def test_engine_and_target_menu_items():
-    assert list(engines.ENGINE_LABELS) == ["auto", "caiyun", "mymemory", "google", "mozhi", "openai"]
+    assert list(engines.ENGINE_LABELS) == ["auto", "caiyun", "hunyuan", "mymemory", "google", "mozhi", "openai"]
     assert list(engines.LANGUAGES) == [
         "zh-CN", "zh-TW", "en", "ja", "ko", "ms", "fil", "th", "id", "vi", "fr", "de", "es", "pt",
         "ar", "hi", "tr", "bn",

@@ -39,7 +39,12 @@ CONFIG_PATH: str = _default_config_path()
 #: 默认配置：缺失字段一律用这里的值补齐
 DEFAULT_CONFIG: Dict[str, Any] = {
     "float_hotkey": "F9",
-    "select_hotkey": "F8",
+    # 即时翻译开关热键（默认 F8）：按一次打开、再按一次关闭，屏幕中央提示已打开 / 已关闭
+    "instant_hotkey": "F8",
+    # 即时翻译是否开启（默认关闭，按热键或菜单开关切换）：开启后悬停单词 / 划选文字松手即弹出译文
+    "instant_enabled": False,
+    # 悬停取词延迟（毫秒）：鼠标在单词上停留多久后弹出翻译窗口
+    "instant_hover_ms": 450,
     # 语音输入热键：按一次开始录音，再按一次结束并识别，识别文本自动翻译（自动发送开启时上屏并回车）
     "voice_hotkey": "F10",
     "source_lang": "zh-CN",
@@ -56,11 +61,12 @@ DEFAULT_CONFIG: Dict[str, Any] = {
     # 自定义翻译引擎（可选）：见 engines.configure_custom_engines / README「自定义引擎」
     "custom_engines": [],
     # 语音输入（可选）：
-    # - local：本地离线语音（sherpa-onnx + Whisper base 多语言 int8 模型，免 API Key）；
+    # - local：本地离线语音（sherpa-onnx + Whisper small 多语言 int8 模型，免 API Key）；
     #   models_dir 留空 = 程序目录下 models/（可用环境变量 DELTOS_MODELS_DIR 覆盖）；
     #   mirror 为可选下载镜像前缀（例如 https://ghproxy.net/）；threads=0 表示自动。
     # - openai：OpenAI 兼容 /audio/transcriptions（OpenAI / Groq / SiliconFlow / 本机 whisper 服务等）；
-    # - custom_engines：自定义第三方语音引擎；max_seconds = 单次最长录音秒数（5~300）。
+    # - custom_engines：自定义第三方语音引擎；max_seconds = 单次最长录音秒数（5~300）；
+    # - tts：翻译朗读（离线语音合成 Kokoro 多语言模型）：enabled 开关、voice = female / male。
     "speech": {
         "engine": "auto",
         "local": {
@@ -80,6 +86,7 @@ DEFAULT_CONFIG: Dict[str, Any] = {
             "timeout": 60,
         },
         "custom_engines": [],
+        "tts": {"enabled": True, "voice": "female"},
     },
     # width：上次手动调整的宽度（默认 640）；pinned：是否钉住（始终置顶并锁定位置与大小）。
     # 高度不落盘：始终由输入行数自动决定（2~8 行，见 ui_float.FloatWindow）。
@@ -130,6 +137,10 @@ def load_config(path: Optional[str] = None) -> Dict[str, Any]:
         return cfg
     if isinstance(data, dict):
         _merge(cfg, data)
+        if "instant_hotkey" not in data and "select_hotkey" in data:
+            # 旧版配置（v0.6.0 及以前）用 select_hotkey 表示「划词翻译」热键，
+            # v0.7.0 起划词翻译升级为即时翻译开关，沿用用户原来的热键设置。
+            cfg["instant_hotkey"] = str(data.get("select_hotkey") or "F8")
         if "direction_auto" not in data:
             # 旧版配置没有 direction_auto：文件里已显式改过方向（不是默认 简体中文→English）的
             # 视为手动设置并保留原方向；没写过方向或仍是默认方向的视为「跟随系统」。

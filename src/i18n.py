@@ -79,24 +79,9 @@ _LANG_NAMES: Dict[str, Dict[str, str]] = {
 }
 
 #: 引擎 key -> 界面显示名（中文界面 / English 界面）
-_ENGINE_LABELS: Dict[str, Dict[str, str]] = {
-    ZH: {
-        "auto": "自动（智能回退）",
-        "caiyun": "彩云小译",
-        "mymemory": "MyMemory",
-        "google": "Google",
-        "mozhi": "Mozhi（Yandex）",
-        "openai": "OpenAI 兼容",
-    },
-    EN: {
-        "auto": "Auto (smart fallback)",
-        "caiyun": "Caiyun",
-        "mymemory": "MyMemory",
-        "google": "Google",
-        "mozhi": "Mozhi (Yandex)",
-        "openai": "OpenAI-compatible",
-    },
-}
+#: 说明：与文案表 ``engine.label.<key>`` 保持一致（唯一来源为 ``_STRINGS``，
+#: 这里仅保留给需要一次性取整张表的调用方；:func:`engine_label` 直接查文案表）。
+
 
 
 def lang_name(code: str) -> str:
@@ -121,7 +106,14 @@ def engine_label(key: str, fallback: str = "") -> str:
     Returns:
         显示名。
     """
-    return _ENGINE_LABELS[_current].get(key, fallback or key)
+    name = key or ""
+    if name.startswith("custom:") or name.startswith("c_"):
+        # 自定义引擎的显示名由调用方通过 fallback 传入
+        return fallback or name
+    pair = _STRINGS.get("engine.label." + name)
+    if pair is None:
+        return fallback or name
+    return pair[1] if _current == EN else pair[0]
 
 
 # ---------------------------------------------------------------------------
@@ -334,14 +326,13 @@ _STRINGS: Dict[str, Tuple[str, str]] = {
     # ---- 产品 / 通用 -------------------------------------------------------
     "app.title": ("DeltosInput · 边写边译", "DeltosInput · Write & Translate"),
     "app.name": ("DeltosInput", "DeltosInput"),
-    "app.name_input": ("{app} 输入法", "{app} Input"),
     "notify.already_running": (
         "{app} 输入法已经在运行中，请查看系统托盘图标。",
         "{app} Input is already running — check the system tray icon.",
     ),
     # ---- 右键菜单 ----------------------------------------------------------
     "menu.open_float": ("打开边写边译浮窗（{key}）", "Open Floating Window ({key})"),
-    "menu.select": ("划词翻译（{key}）", "Translate Selection ({key})"),
+    "menu.instant": ("即时翻译（{key}）", "Instant Translate ({key})"),
     "menu.voice": ("语音输入（{key}）", "Voice Input ({key})"),
     "menu.swap": ("⇄ 交换源语言/目标语言", "⇄ Swap Source / Target Language"),
     "menu.engine": ("翻译引擎", "Translation Engine"),
@@ -390,12 +381,12 @@ _STRINGS: Dict[str, Tuple[str, str]] = {
     ),
     # ---- 托盘 / 通知 -------------------------------------------------------
     "tray.tooltip": (
-        "DeltosInput（{float_key} 浮窗 / {select_key} 划词 / {voice_key} 语音）",
-        "DeltosInput ({float_key} window / {select_key} selection / {voice_key} voice)",
+        "DeltosInput（{float_key} 浮窗 / {select_key} 即时翻译 / {voice_key} 语音）",
+        "DeltosInput ({float_key} window / {select_key} instant translate / {voice_key} voice)",
     ),
     "notify.started": (
-        "DeltosInput已启动：{float_key} 唤起浮窗，{select_key} 划词翻译，{voice_key} 语音输入",
-        "DeltosInput is running: {float_key} opens the floating window, {select_key} translates selected text, {voice_key} starts voice input",
+        "DeltosInput已启动：{float_key} 唤起浮窗，{select_key} 开关即时翻译，{voice_key} 语音输入",
+        "DeltosInput is running: {float_key} opens the floating window, {select_key} toggles instant translation, {voice_key} starts voice input",
     ),
     "notify.hotkey_fallback": (
         "{primary} 已被其他程序占用，已自动改用 {actual}",
@@ -413,8 +404,8 @@ _STRINGS: Dict[str, Tuple[str, str]] = {
     ),
     # ---- 桌面快捷方式 ------------------------------------------------------
     "shortcut.desc": (
-        "DeltosInput - 边写边译 / 划词翻译",
-        "DeltosInput - write & translate / selection translation",
+        "DeltosInput - 边写边译 / 即时翻译",
+        "DeltosInput - write & translate / instant translation",
     ),
     "shortcut.failed": ("创建桌面快捷方式失败：{error}", "Failed to create desktop shortcut: {error}"),
     "shortcut.created": ("已创建桌面快捷方式：{name}", "Desktop shortcut created: {name}"),
@@ -427,7 +418,7 @@ _STRINGS: Dict[str, Tuple[str, str]] = {
         "Click a key box and press the new shortcut; press Esc to cancel while recording.",
     ),
     "hotkey.float": ("边写边译浮窗", "Floating window"),
-    "hotkey.select": ("划词翻译", "Translate selection"),
+    "hotkey.select": ("即时翻译开关", "Instant translate toggle"),
     "hotkey.voice": ("语音输入", "Voice input"),
     "hotkey.recording": ("请按下快捷键…", "Press shortcut…"),
     "hotkey.rules": (
@@ -451,8 +442,8 @@ _STRINGS: Dict[str, Tuple[str, str]] = {
     ),
     "hotkey.err_invalid": ("无法识别的快捷键：{key}", "Unrecognized shortcut: {key}"),
     "hotkey.saved": (
-        "快捷键已更新：{float_key} 浮窗 / {select_key} 划词 / {voice_key} 语音",
-        "Hotkeys updated: {float_key} floating window / {select_key} translate selection / {voice_key} voice input",
+        "快捷键已更新：{float_key} 浮窗 / {select_key} 即时翻译 / {voice_key} 语音",
+        "Hotkeys updated: {float_key} floating window / {select_key} instant translate / {voice_key} voice input",
     ),
     # ---- 历史记录对话框 ----------------------------------------------------
     "history.title": ("翻译历史记录", "Translation History"),
@@ -539,9 +530,9 @@ _STRINGS: Dict[str, Tuple[str, str]] = {
     # ---- 首次使用引导（一键下载本地语音） ----------------------------------
     "voice.setup.title": ("启用语音输入", "Enable Voice Input"),
     "voice.setup.desc": (
-        "当前是轻量安装包，未内置语音模型。点「一键下载并启用」会自动下载本地语音运行时与多语言 Whisper base 量化模型（约 {size}），完成后即可离线语音输入——免费、无需 API Key、录音不离开本机。\n"
+        "当前是轻量安装包，未内置语音模型。点「一键下载并启用」会自动下载本地语音运行时、多语言 Whisper small 量化识别模型与离线朗读模型（约 {size}），完成后即可离线语音输入与朗读——免费、无需 API Key、录音不离开本机。\n"
         "也可以改用云端 / 自建语音引擎（OpenAI、Groq、SiliconFlow、本机 whisper 服务等），在「语音设置」中配置。",
-        "This lightweight package does not include a speech model. Click “Download & Enable” to fetch the local speech runtime and the multilingual Whisper base quantized model (about {size}). After that, voice input works offline — free, no API key, and your audio never leaves this PC.\n"
+        "This lightweight package does not include speech models. Click “Download & Enable” to fetch the local speech runtime, the multilingual Whisper small quantized model and the offline read-aloud model (about {size}). After that, voice input and read-aloud work offline — free, no API key, and your audio never leaves this PC.\n"
         "You can also use a cloud or self-hosted speech engine (OpenAI, Groq, SiliconFlow, a local whisper server…) in Speech Settings.",
     ),
     "voice.setup.mic_ok": (
@@ -559,7 +550,7 @@ _STRINGS: Dict[str, Tuple[str, str]] = {
         "正在下载 {file}… {done} / {total}（{speed}/s）",
         "Downloading {file}… {done} / {total} ({speed}/s)",
     ),
-    "voice.setup.extract": ("正在解压运行时…", "Extracting runtime…"),
+    "voice.setup.extract": ("正在解压模型文件…", "Extracting model files…"),
     "voice.setup.done": (
         "本地语音已就绪，可以开始语音输入了",
         "Local speech is ready — you can start voice input now",
@@ -589,8 +580,8 @@ _STRINGS: Dict[str, Tuple[str, str]] = {
     ),
     "voice.settings.mic_section": ("麦克风", "Microphone"),
     "voice.settings.local_section": (
-        "本地离线语音（Whisper base 多语言量化模型，免 API Key）",
-        "Local offline speech (Whisper base multilingual quantized model, no API key)",
+        "本地离线语音（Whisper small 多语言量化模型 + 离线朗读，免 API Key）",
+        "Local offline speech (Whisper small multilingual quantized model + offline read-aloud, no API key)",
     ),
     "voice.settings.local_ready": (
         "已就绪 · sherpa-onnx {version} · 模型约 {size}",
@@ -638,15 +629,42 @@ _STRINGS: Dict[str, Tuple[str, str]] = {
         "正在下载 {file}… {done} / {total}（{speed}/s）",
         "Downloading {file}… {done} / {total} ({speed}/s)",
     ),
-    "voice.settings.extract": ("正在解压运行时…", "Extracting runtime…"),
+    "voice.settings.extract": ("正在解压模型文件…", "Extracting model files…"),
     "voice.settings.done": ("本地语音已就绪", "Local speech is ready"),
+    # ---- 翻译朗读（离线语音合成） ------------------------------------------
+    "voice.tts.section": ("翻译朗读（离线语音合成）", "Read Aloud (offline text-to-speech)"),
+    "voice.tts.enable": ("启用朗读", "Enable read-aloud"),
+    "voice.tts.voice": ("朗读声音", "Read-aloud voice"),
+    "voice.tts.voice_female": ("女声", "Female"),
+    "voice.tts.voice_male": ("男声", "Male"),
+    "voice.tts.ready": (
+        "朗读模型已就绪（{model}，中英文多声线）",
+        "Read-aloud model ready ({model}, multi-voice Chinese & English)",
+    ),
+    "voice.tts.missing": (
+        "朗读模型未安装：下载后即可朗读单词与译文（约 {size}）",
+        "Read-aloud model not installed: download it to read words and translations aloud (about {size})",
+    ),
+    "voice.tts.err_not_ready": (
+        "朗读模型尚未安装，请先在「语音输入设置…」中下载",
+        "The read-aloud model is not installed yet — download it in “Speech Input Settings…”",
+    ),
+    "voice.tts.err_empty": ("没有可朗读的文本", "Nothing to read aloud"),
+    "voice.tts.err_lang": (
+        "当前语言暂不支持离线朗读（支持中文 / 英文）",
+        "Offline read-aloud does not support this language yet (Chinese / English only)",
+    ),
+    "voice.tts.err_failed": ("朗读失败：{error}", "Read aloud failed: {error}"),
     # ---- 帮助 / 关于 / 配置 ------------------------------------------------
     "help.title": ("使用帮助", "Help"),
     "help.body": (
         "<b>快捷键</b><br>"
         "{float_key}&nbsp;&nbsp;显示 / 隐藏浮窗<br>"
-        "{select_key}&nbsp;&nbsp;划词翻译（先选中文字再按）<br>"
+        "{select_key}&nbsp;&nbsp;打开 / 关闭即时翻译（屏幕中央会提示已打开 / 已关闭）<br>"
         "{voice_key}&nbsp;&nbsp;语音输入（再按一次结束并识别，自动翻译并发送）<br><br>"
+        "<b>即时翻译</b><br>"
+        "开启后：鼠标在单词上停留片刻，旁边立即弹出译文、音标与朗读按钮；用鼠标划选一段文字后松开，立即弹出译文与朗读按钮。<br>"
+        "弹窗上的小喇叭图标可朗读单词 / 原文，旁边的「女声 / 男声」按钮可切换朗读声音；朗读使用本地离线语音合成模型。<br><br>"
         "<b>浮窗内</b><br>"
         "Enter&nbsp;&nbsp;上屏并发送<br>"
         "Ctrl+Enter&nbsp;&nbsp;仅上屏<br>"
@@ -656,23 +674,27 @@ _STRINGS: Dict[str, Tuple[str, str]] = {
         "标题栏图标（悬停显示作用）：地球 选语言 · 笑脸 插入 Emoji · 麦克风 语音输入（录音时旁边显示剩余时间倒计时） · 退格 清空输入 · 撤销箭头 恢复最近 10 条文本 · 图钉 钉住（置顶并锁定位置，不能再拖动/缩放） · 箭头 收起/展开 · 时钟 历史记录 · ☰ 菜单 · ✕ 关闭<br>"
         "「清空」「恢复」&nbsp;&nbsp;清空后点「恢复」可找回刚才的文本；连续点「恢复」按输入顺序在最近 10 条文本之间循环，更早的记录请到「历史记录」查看<br>"
         "菜单「历史记录…」&nbsp;&nbsp;查看以前翻译过的文本，单击任意记录直接填入输入窗口并翻译（双击或点「填入原文」同样填入并关闭）<br>"
-        "菜单「快捷键设置…」&nbsp;&nbsp;录制并修改浮窗 / 划词 / 语音热键（即时生效）<br>"
+        "菜单「快捷键设置…」&nbsp;&nbsp;录制并修改浮窗 / 即时翻译 / 语音热键（即时生效）<br>"
         "拖动窗口边框 / 四角&nbsp;&nbsp;调整大小（钉住后锁定位置与大小）；输入变多窗口自动增高，删减自动回落<br><br>"
         "<b>免费引擎</b><br>"
-        "彩云小译 → MyMemory → Google，自动模式按此顺序回退，前一个失败自动换下一个。<br>"
-        "彩云免费 token 短时限流（约 1 分钟），此时会自动回退 MyMemory。<br>"
+        "腾讯混元 → 彩云小译 → Mozhi（Yandex）→ MyMemory → Google，自动模式按此顺序回退，前一个失败自动换下一个。<br>"
+        "腾讯混元使用腾讯翻译君网页端匿名接口（无需 API Key，约 0.8 秒返回，支持除孟加拉语外的全部语言）；彩云免费 token 短时限流（约 1 分钟），此时会自动回退下一个引擎。<br>"
         "可选付费：OpenAI 兼容（在 config.json 填 base_url / api_key / model 后启用）。<br><br>"
         "<b>语音输入</b><br>"
         "按 {voice_key} 开始录音（标题栏麦克风高亮并显示剩余时间倒计时，状态栏同步显示），再按一次或点麦克风结束并识别，识别文本填入输入框后自动翻译（输入框已有文字时追加在后面）；开启「自动发送」时译文会直接上屏并回车。<br>"
-        "最长录音时长由语音引擎的 max_seconds 决定；语音引擎在 config.json → speech 配置（OpenAI 兼容 /audio/transcriptions，或自定义第三方语音引擎）。<br><br>"
+        "最长录音时长由语音引擎的 max_seconds 决定；语音引擎在 config.json → speech 配置（OpenAI 兼容 /audio/transcriptions，或自定义第三方语音引擎）。<br>"
+        "朗读（即时翻译弹窗的小喇叭）使用本地离线语音合成模型（Kokoro 多语言，支持中英文），可在「语音输入设置…」中切换女声 / 男声。<br><br>"
         "<b>绿色软件</b><br>"
         "不写注册表，配置写在程序同目录的 config.json，整个目录拷走即可在另一台电脑使用。<br>"
         "「开机自启动」= 在系统「启动」文件夹创建快捷方式（不写注册表），取消勾选即删除该快捷方式。<br>"
         "「创建桌面快捷方式」= 在桌面创建快捷方式；名称 / 图标可在 config.json 的 shortcut 段自定义。",
         "<b>Shortcuts</b><br>"
         "{float_key}&nbsp;&nbsp;Show / hide the floating window<br>"
-        "{select_key}&nbsp;&nbsp;Translate selected text (select text first)<br>"
+        "{select_key}&nbsp;&nbsp;Turn instant translation on / off (a toast appears in the centre of the screen)<br>"
         "{voice_key}&nbsp;&nbsp;Voice input (press again to stop & recognize; translates and sends automatically)<br><br>"
+        "<b>Instant translation</b><br>"
+        "When on: rest the mouse on a word and a popup appears next to the cursor with its translation, phonetic and a read-aloud button; drag-select a piece of text and release the mouse button to see the translation and read-aloud button right away.<br>"
+        "The speaker icon reads the word / source text aloud; the Female / Male button switches the voice. Read-aloud uses the local offline text-to-speech model.<br><br>"
         "<b>In the floating window</b><br>"
         "Enter&nbsp;&nbsp;Paste translation and send<br>"
         "Ctrl+Enter&nbsp;&nbsp;Paste only<br>"
@@ -682,15 +704,16 @@ _STRINGS: Dict[str, Tuple[str, str]] = {
         "Title-bar icons (hover to see what they do): globe = languages · smiley = insert emoji · mic = voice input (a countdown badge next to it shows the time left while recording) · backspace = clear input · undo arrow = restore the last 10 texts · pin = pin (always on top, locks position — dragging / resizing disabled) · chevron = collapse / expand · clock = history · ☰ = menu · ✕ = close<br>"
         "“Clear” / “Restore”&nbsp;&nbsp;Clear wipes the input; click Restore to get the text back. Keep clicking Restore to cycle through the last 10 texts in input order; older texts live in History<br>"
         'Menu "History…"&nbsp;&nbsp;Browse texts you translated before; click any entry to load it into the input window and translate it right away (double-click or click "Use Original" to load and close)<br>'
-        'Menu "Hotkey Settings…"&nbsp;&nbsp;Record and change the floating-window / selection / voice hotkeys (applied instantly)<br>'
+        'Menu "Hotkey Settings…"&nbsp;&nbsp;Record and change the floating-window / instant-translate / voice hotkeys (applied instantly)<br>'
         "Drag the window border / corners&nbsp;&nbsp;Resize (pinning locks position and size); the window grows as you type more lines and shrinks back when you delete<br><br>"
         "<b>Free engines</b><br>"
-        "Caiyun → MyMemory → Google: Auto mode falls back in this order, moving to the next engine when one fails.<br>"
-        "The free Caiyun token is rate-limited for short periods (about 1 minute); DeltosInput then falls back to MyMemory automatically.<br>"
+        "Tencent Hunyuan → Caiyun → Mozhi (Yandex) → MyMemory → Google: Auto mode falls back in this order, moving to the next engine when one fails.<br>"
+        "Tencent Hunyuan uses the Tencent Translate web anonymous endpoint (no API key, about 0.8s, supports every language except Bengali); the free Caiyun token is rate-limited for short periods (about 1 minute), and DeltosInput then falls back to the next engine automatically.<br>"
         "Optional paid engine: OpenAI-compatible (fill base_url / api_key / model in config.json to enable).<br><br>"
         "<b>Voice input</b><br>"
         "Press {voice_key} to start recording (the mic in the title bar lights up with a countdown of the time left, mirrored in the status bar), press it again or click the mic to stop and recognize; the recognized text fills the input box and is translated automatically (appended after any text already typed), and when Auto-send is on the translation is pasted and sent with Enter.<br>"
-        "The maximum recording length is set by the speech engine's max_seconds; configure speech engines under \"speech\" in config.json (OpenAI-compatible /audio/transcriptions, or custom third-party speech engines).<br><br>"
+        "The maximum recording length is set by the speech engine's max_seconds; configure speech engines under \"speech\" in config.json (OpenAI-compatible /audio/transcriptions, or custom third-party speech engines).<br>"
+        "Read-aloud (the speaker button in the instant-translation popup) uses the local offline text-to-speech model (Kokoro multi-language, Chinese & English); switch between female / male in “Speech Input Settings…”.<br><br>"
         "<b>Portable app</b><br>"
         "No registry entries; settings live in config.json next to the program — copy the whole folder to use it on another PC.<br>"
         '"Launch at Startup" creates a shortcut in the Windows Startup folder (no registry); uncheck it to remove the shortcut.<br>'
@@ -701,26 +724,42 @@ _STRINGS: Dict[str, Tuple[str, str]] = {
     "about.title": ("关于 {app}", "About {app}"),
     "about.headline": ("{app} 输入法 v{version}", "{app} Input v{version}"),
     "about.body": (
-        "边写边译 · 划词翻译 · 多引擎\n"
+        "边写边译 · 即时翻译 · 多引擎\n"
         "当前引擎：{engine}\n"
         "翻译方向：{source} → {target}\n"
-        "热键：{float_key} 浮窗 / {select_key} 划词 / {voice_key} 语音\n"
+        "热键：{float_key} 浮窗 / {select_key} 即时翻译 / {voice_key} 语音\n"
         "绿色软件：不写注册表，配置在程序同目录 config.json",
-        "Write & translate · selection translation · multi-engine\n"
+        "Write & translate · instant translation · multi-engine\n"
         "Current engine: {engine}\n"
         "Direction: {source} → {target}\n"
-        "Hotkeys: {float_key} floating window / {select_key} translate selection / {voice_key} voice input\n"
+        "Hotkeys: {float_key} floating window / {select_key} instant translate / {voice_key} voice input\n"
         "Portable: no registry entries; settings live in config.json next to the program",
     ),
-    # ---- 划词弹窗 ----------------------------------------------------------
-    "select.no_text": ("未检测到选中的文本", "No selected text detected"),
-    "select.failed": ("翻译失败：{error}", "Translation failed: {error}"),
-    "select.footer": (
+    # ---- 即时翻译弹窗 ------------------------------------------------------
+    "instant.no_text": ("未检测到选中的文本", "No selected text detected"),
+    "instant.failed": ("翻译失败：{error}", "Translation failed: {error}"),
+    "instant.footer": (
         "{engine} · {seconds:.1f}s · {seconds_left} 秒后自动关闭",
         "{engine} · {seconds:.1f}s · closes in {seconds_left}s",
     ),
-    "popup.title": ("划词翻译", "Selection Translation"),
+    "popup.title": ("即时翻译", "Instant Translation"),
     "popup.source": ("原文：{text}", "Source: {text}"),
+    "popup.speak": ("朗读", "Read aloud"),
+    "popup.speak_tip": ("朗读（{voice}）", "Read aloud ({voice})"),
+    "popup.voice_female": ("女声", "Female"),
+    "popup.voice_male": ("男声", "Male"),
+    "popup.voice_tip": ("切换朗读声音：女声 / 男声", "Switch read-aloud voice: female / male"),
+    "popup.pin_tip": ("固定窗口（固定后可拖动到任意位置）", "Pin window (drag it anywhere)"),
+    "popup.unpin_tip": ("取消固定（恢复自动关闭）", "Unpin (resume auto-close)"),
+    "popup.close_tip": ("关闭", "Close"),
+    "popup.pinned_footer": ("已固定 · 可拖动到任意位置", "Pinned · drag anywhere"),
+    # ---- 词典 / 屏幕中央提示 ----------------------------------------------
+    "dict.source": ("有道词典", "Youdao Dictionary"),
+    "toast.feature_on": ("{name}已打开", "{name} is on"),
+    "toast.feature_off": ("{name}已关闭", "{name} is off"),
+    "toast.voice": ("朗读声音：{voice}", "Read-aloud voice: {voice}"),
+    "feature.instant": ("即时翻译", "Instant translation"),
+    "feature.auto_send": ("自动发送", "Auto-send"),
     # ---- 浮窗 --------------------------------------------------------------
     "float.placeholder.zh_to_en": (
         "输入中文，右侧显示英文…",
@@ -788,13 +827,12 @@ _STRINGS: Dict[str, Tuple[str, str]] = {
     # ---- 引擎显示名 --------------------------------------------------------
     "engine.label.auto": ("自动（智能回退）", "Auto (smart fallback)"),
     "engine.label.caiyun": ("彩云小译", "Caiyun"),
+    "engine.label.hunyuan": ("腾讯混元", "Tencent Hunyuan"),
     "engine.label.mymemory": ("MyMemory", "MyMemory"),
     "engine.label.google": ("Google", "Google"),
     "engine.label.mozhi": ("Mozhi（Yandex）", "Mozhi (Yandex)"),
     "engine.label.openai": ("OpenAI 兼容", "OpenAI-compatible"),
     # ---- 引擎错误消息 ------------------------------------------------------
-    "engine.err.request": ("翻译请求失败", "Translation request failed"),
-    "engine.err.parse": ("翻译响应无法解析", "Could not parse translation response"),
     "engine.caiyun.err_request": ("彩云小译请求失败", "Caiyun request failed"),
     "engine.caiyun.err_parse": ("彩云小译响应无法解析", "Could not parse Caiyun response"),
     "engine.caiyun.rate_limited": (
@@ -811,6 +849,20 @@ _STRINGS: Dict[str, Tuple[str, str]] = {
     ),
     "engine.caiyun.rc": ("彩云小译返回 rc={rc}", "Caiyun returned rc={rc}"),
     "engine.caiyun.empty": ("彩云小译未返回译文", "Caiyun returned no translation"),
+    "engine.hunyuan.err_request": ("腾讯混元请求失败", "Tencent Hunyuan request failed"),
+    "engine.hunyuan.err_parse": (
+        "腾讯混元响应无法解析",
+        "Could not parse Tencent Hunyuan response",
+    ),
+    "engine.hunyuan.bad_response": (
+        "腾讯混元响应格式异常",
+        "Tencent Hunyuan returned an unexpected response",
+    ),
+    "engine.hunyuan.login_failed": (
+        "腾讯混元匿名登录失败",
+        "Tencent Hunyuan anonymous login failed",
+    ),
+    "engine.hunyuan.empty": ("腾讯混元未返回译文", "Tencent Hunyuan returned no translation"),
     "engine.mymemory.err_request": ("MyMemory 请求失败", "MyMemory request failed"),
     "engine.mymemory.err_parse": (
         "MyMemory 响应无法解析",
@@ -977,7 +1029,6 @@ _STRINGS: Dict[str, Tuple[str, str]] = {
     "engine.custom.err_timeout": ("超时需为 1–60 之间的数字。", "Timeout must be a number between 1 and 60."),
     "engine.custom.err_json": ("{field} 不是合法的 JSON：{error}", "{field} is not valid JSON: {error}"),
     "engine.custom.err_body_object": ("{field} 需为 JSON 对象。", "{field} must be a JSON object."),
-    "engine.custom.err_title": ("配置有误", "Check your settings"),
     "engine.custom.err_template": ("请先在上方选择一个模板。", "Please pick a template above first."),
     "engine.custom.preset.deepl_free": (
         "DeepL 官方 API 免费版，每月 50 万字符免费；注册后在 DeepL 后台复制以 :fx 结尾的 Key 填入即可。",

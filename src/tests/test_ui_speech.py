@@ -50,9 +50,10 @@ class _FakeInstaller:
     mode = "ok"
     instances = []
 
-    def __init__(self, settings=None, progress=None, runtime_urls=None, model_urls=None):
+    def __init__(self, settings=None, progress=None, runtime_urls=None, model_urls=None, include_tts=False, tts_urls=None):
         self._settings = settings or {}
         self._progress = progress
+        self.include_tts = include_tts
         self.cancelled = False
         _FakeInstaller.instances.append(self)
 
@@ -67,7 +68,7 @@ class _FakeInstaller:
         if callable(self._progress):
             total = local_speech.RUNTIME_SIZE + local_speech.MODEL_SIZE
             self._progress({"phase": "runtime", "filename": "rt.zip", "done": 1000, "total": total, "speed": 5000})
-            self._progress({"phase": "model", "filename": "base-tokens.txt", "done": total, "total": total, "speed": 5000})
+            self._progress({"phase": "model", "filename": "small-tokens.txt", "done": total, "total": total, "speed": 5000})
         _install_ready_assets(local_speech.models_root(self._settings))
         return local_speech.status(self._settings)
 
